@@ -4,7 +4,7 @@ Real-time American Sign Language word recognition from a webcam. MediaPipe extra
 body landmarks, a small Conv1D + BiGRU model classifies the sign, and the word appears on screen.
 Everything runs in the browser: no video, landmark or result leaves the device.
 
-**Status:** Phase 0 (scaffold). The full README (demo, results, reproduction) comes in Phase 8.
+**Status:** Phase 1 (data check). The full README (demo, results, reproduction) comes in Phase 8.
 
 ## Install
 
@@ -15,6 +15,28 @@ uv venv --python 3.11 .venv
 uv pip install -r ml/requirements.txt
 cd web && npm install
 ```
+
+## Data
+
+The dataset is downloaded by hand and never committed. WLASL100 is the first 100 glosses of
+`WLASL_v0.3.json` (2,038 instances: 1,442 train / 338 val / 258 test).
+
+1. Videos: the Kaggle mirror [risangbaskoro/wlasl-processed](https://www.kaggle.com/datasets/risangbaskoro/wlasl-processed)
+   (about 5 GB). It holds `videos/{video_id}.mp4` plus a copy of `WLASL_v0.3.json`. Many of the
+   original YouTube links are dead, so the official downloader in the
+   [WLASL repo](https://github.com/dxli94/WLASL) recovers fewer videos.
+2. JSON: [`start_kit/WLASL_v0.3.json`](https://github.com/dxli94/WLASL/blob/master/start_kit/WLASL_v0.3.json)
+   (also inside the Kaggle archive).
+3. Unzip so you have `data/wlasl/WLASL_v0.3.json` and `data/wlasl/videos/*.mp4`, or point
+   `WLASL_DIR` at the unzipped folder.
+4. Check it:
+
+```bash
+.venv/bin/python ml/check_data.py
+```
+
+This prints videos found per split and whether the videos are already trimmed per instance
+(which sets `USE_FRAME_RANGE` in `ml/config.py`).
 
 ## Run
 

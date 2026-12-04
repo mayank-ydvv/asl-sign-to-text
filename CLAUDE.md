@@ -14,6 +14,8 @@ spec lives in the original build prompt; phases are built one at a time and stop
 
 ## Layout
 - `ml/config.py` — every constant; `web/src/config.ts` mirrors the contract part.
+- `ml/wlasl.py` reads WLASL_v0.3.json (first 100 glosses); `ml/check_data.py` reports videos per split + trim finding.
+- Dataset: `data/wlasl/{WLASL_v0.3.json,videos/}` or `WLASL_DIR`. Data check: `.venv/bin/python ml/check_data.py`.
 - `ml/*.py` — features, extract, inspect_landmarks, model, train, evaluate, export_onnx.
 - `web/src/*.ts` — camera, landmarks, ringbuffer, features, model, recognizer, ui, main.
 - `web/public/models/` — committed .task, slr.onnx, labels.json. `data/` is git-ignored.
