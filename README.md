@@ -4,7 +4,7 @@ Real-time American Sign Language word recognition from a webcam. MediaPipe extra
 body landmarks, a small Conv1D + BiGRU model classifies the sign, and the word appears on screen.
 Everything runs in the browser: no video, landmark or result leaves the device.
 
-**Status:** Phase 1 (data check). The full README (demo, results, reproduction) comes in Phase 8.
+**Status:** Phases 0–2 done (scaffold, data check, landmarks); later phases in progress. The full README (demo, results, reproduction) comes in Phase 8.
 
 ## Install
 
@@ -43,6 +43,22 @@ video (train 748/1,442, val 165/338, test 100/258). None are unreadable. The mir
 135 YouTube-sourced instances that carry a frame range. Every present video spans its whole
 instance (`frame_start=1, frame_end=-1`), and WLASL's `preprocess.py` trims YouTube sources
 before saving `videos/{video_id}.mp4`, so `USE_FRAME_RANGE = False`.
+
+## Landmarks
+
+```bash
+.venv/bin/python ml/extract.py --limit 10            # quick test
+.venv/bin/python ml/extract.py                       # all videos (resumable)
+.venv/bin/python ml/inspect_landmarks.py 07068 17710 # overlay PNGs -> ml/reports/inspect/
+.venv/bin/python ml/inspect_landmarks.py --handedness 10
+```
+
+**Findings:** 1,013 clips extracted (train 748, val 165, test 100), 65,896 frames, 19–195
+frames per clip (median 65). 289 s for 65k frames on a 10-core Apple M4 (226 frames/s). The pose
+is found in 99.7% of frames; one clip has fewer than 4 hand frames and is dropped in training.
+Overlays confirm the left/right assignment. On these unmirrored videos MediaPipe's handedness
+label `"Left"` is the signer's left hand (91% agreement with the pose wrists), so
+`HANDEDNESS_LEFT_LABEL = "Left"` (only used when no pose is found).
 
 ## Run
 
