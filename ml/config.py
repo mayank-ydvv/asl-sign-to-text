@@ -43,7 +43,10 @@ MIN_FRAMES = 4  # clips shorter than this after trim are dropped
 # saving, and copies other sources whole. All 1,013 WLASL100 videos in the Kaggle mirror have
 # frame_start=1, frame_end=-1, so the range is a no-op for them anyway (ml/check_data.py).
 USE_FRAME_RANGE = False
-HANDEDNESS_LEFT_LABEL: str | None = None  # Phase 2: MediaPipe label of the person's left hand (unmirrored)
+# Phase 2 finding (python ml/inspect_landmarks.py --handedness 10): on unmirrored WLASL frames the
+# MediaPipe label "Left" lands on the pose's left wrist for 91% of hands ("Right" -> right: 97%).
+# Only used when no pose is detected; otherwise hands are matched to the pose wrists.
+HANDEDNESS_LEFT_LABEL = "Left"
 
 # ---- Reproducibility ----
 SEED = 42
