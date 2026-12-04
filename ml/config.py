@@ -38,7 +38,11 @@ CLIP_MAX = 6.0
 MIN_FRAMES = 4  # clips shorter than this after trim are dropped
 
 # Set from findings in later phases.
-USE_FRAME_RANGE: bool | None = None  # Phase 1: are WLASL videos pre-trimmed per instance?
+# Phase 1 finding: videos/{video_id}.mp4 are already trimmed per instance, so frame_start/frame_end
+# are NOT applied. WLASL's start_kit/preprocess.py cuts YouTube sources to the instance range before
+# saving, and copies other sources whole. All 1,013 WLASL100 videos in the Kaggle mirror have
+# frame_start=1, frame_end=-1, so the range is a no-op for them anyway (ml/check_data.py).
+USE_FRAME_RANGE = False
 HANDEDNESS_LEFT_LABEL: str | None = None  # Phase 2: MediaPipe label of the person's left hand (unmirrored)
 
 # ---- Reproducibility ----

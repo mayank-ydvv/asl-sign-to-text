@@ -69,6 +69,7 @@ def test_check_counts_and_trimmed_finding(tmp_path, monkeypatch):
     assert (c["val"]["ok"], c["val"]["unreadable"]) == (1, 1)
     assert (c["test"]["ok"], c["test"]["missing"]) == (0, 1)
     assert r["verdicts"] == Counter(trimmed=2)
+    assert r["ranged"] == 2
     assert r["use_frame_range"] is False
 
 

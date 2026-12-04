@@ -67,14 +67,18 @@ def check(json_path: Path, video_dir: Path, workers: int) -> dict:
 
     counts = {s: Counter() for s in SPLITS}
     verdicts = Counter()
+    ranged = 0  # present videos whose instance range is not the whole video
     for inst, p in zip(instances, probes):
         c = counts[inst.split]
         c["total"] += 1
         path = wlasl.video_path(video_dir, inst.video_id)
         c["ok" if p else ("unreadable" if path.exists() else "missing")] += 1
+        if p and (inst.frame_start > 1 or inst.frame_end != -1):
+            ranged += 1
         if p and (v := trim_verdict(inst, *p)):
             verdicts[v] += 1
-    return {"counts": counts, "verdicts": verdicts, "use_frame_range": decide(verdicts)}
+    return {"counts": counts, "verdicts": verdicts, "ranged": ranged,
+            "use_frame_range": decide(verdicts)}
 
 
 def report(r: dict) -> None:
@@ -90,6 +94,9 @@ def report(r: dict) -> None:
     print(f"\nTrim check on {sum(v.values())} instances with frame_start > 1 and a fixed frame_end:")
     print(f"  trimmed {v['trimmed']}, untrimmed {v['untrimmed']}, unclear {v['unclear']}")
     match r["use_frame_range"]:
+        case None if r["ranged"] == 0:
+            print("Finding: every present video's range is the whole video (start=1, end=-1),\n"
+                  "so USE_FRAME_RANGE has no effect on this data.")
         case None:
             print("Finding: no usable instances; cannot decide.")
         case False:

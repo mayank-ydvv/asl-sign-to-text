@@ -38,6 +38,12 @@ The dataset is downloaded by hand and never committed. WLASL100 is the first 100
 This prints videos found per split and whether the videos are already trimmed per instance
 (which sets `USE_FRAME_RANGE` in `ml/config.py`).
 
+**Findings (Kaggle mirror, downloaded 2026-12-04):** 1,013 of 2,038 WLASL100 instances have a
+video (train 748/1,442, val 165/338, test 100/258). None are unreadable. The mirror is missing all
+135 YouTube-sourced instances that carry a frame range. Every present video spans its whole
+instance (`frame_start=1, frame_end=-1`), and WLASL's `preprocess.py` trims YouTube sources
+before saving `videos/{video_id}.mp4`, so `USE_FRAME_RANGE = False`.
+
 ## Run
 
 ```bash
