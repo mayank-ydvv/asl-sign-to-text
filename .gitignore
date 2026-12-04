@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Data and training outputs (never committed)
+data/
+*.npy
+*.pt
+ml/reports/
+
+# Web
+node_modules/
+web/dist/
+
+# Misc
+.env
+.DS_Store
