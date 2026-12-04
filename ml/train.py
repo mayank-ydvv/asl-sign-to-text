@@ -89,7 +89,8 @@ def git_hash() -> str:
     try:
         h = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=config.ROOT,
                                     text=True).strip()
-        dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"],
+        dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no",
+                                         "--", ".", ":!ml/results.md"],
                                         cwd=config.ROOT, text=True).strip()
         return h + ("-dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
@@ -193,7 +194,7 @@ def main() -> None:
           f"test {test[0]:.1f}/{test[1]:.1f} (top-1/top-5, n_test={len(test_clips)})")
     if not a.no_log:
         hp = (f"classes={a.classes} hidden={a.hidden} epochs={a.epochs} seed={a.seed} "
-              f"aug={'off' if a.no_aug else 'on'} mirror={'on' if mirror_p else 'off'} "
+              f"aug={'off' if a.no_aug else 'on'} mirror={'on' if mirror_p and not a.no_aug else 'off'} "
               f"velocity={'on' if velocity else 'off'}")
         append_result(a.tag, hp, val, test)
 
