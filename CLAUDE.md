@@ -1,32 +1,32 @@
 # sign-language-recognition
 
-Browser-only real-time ASL word recognizer (WLASL100). Python trains, browser infers. The full
-spec lives in the original build prompt; phases are built one at a time and stop for review.
+Browser-only real-time ASL word recognizer (WLASL100). Python trains, browser infers. Built in
+phases from the original spec; README has results and the full reproduce steps.
 
 ## Stack
-- ml/: Python 3.11 (uv venv), MediaPipe Tasks, NumPy, PyTorch, ONNX. Pins in `ml/requirements.txt`.
-- web/: Vite + TypeScript + plain DOM/Canvas, vitest, npm. No frameworks, no backend.
+- ml/: Python 3.11 (uv venv), MediaPipe Tasks 1.3.0, NumPy, PyTorch, ONNX. Pins in `ml/requirements.txt`.
+- web/: Vite + TypeScript + plain DOM/Canvas, vitest, npm. tasks-vision 1.3.0, onnxruntime-web (wasm only).
 
 ## Commands (from repo root)
 - Setup: `uv venv --python 3.11 .venv && uv pip install -r ml/requirements.txt`; `cd web && npm install`
-- Python tests: `.venv/bin/pytest ml/tests -q`
-- Web: `cd web && npm test | npm run dev | npm run build`
+- Tests: `.venv/bin/pytest ml/tests -q`; `cd web && npm test`
+- Pipeline: `ml/check_data.py` → `ml/extract.py` → `ml/train.py` → `ml/evaluate.py` → `ml/export_onnx.py`
+- Web: `cd web && npm run dev | npm run build` (pre-hooks copy MediaPipe wasm into public/mediapipe/)
 
 ## Layout
-- `ml/config.py` — every constant; `web/src/config.ts` mirrors the contract part.
-- `ml/wlasl.py` reads WLASL_v0.3.json (first 100 glosses); `ml/check_data.py` reports videos per split + trim finding.
-- Dataset: `data/wlasl/{WLASL_v0.3.json,videos/}` or `WLASL_DIR`. Data check: `.venv/bin/python ml/check_data.py`.
-- `ml/*.py` — features, extract, inspect_landmarks, model, train, evaluate, export_onnx.
-- `web/src/*.ts` — camera, landmarks, ringbuffer, features, model, recognizer, ui, main.
-- `web/public/models/` — committed .task, slr.onnx, labels.json. `data/` is git-ignored.
+- `ml/config.py` every constant; `web/src/config.ts` mirrors the contract (test_config.py checks).
+- `ml/wlasl.py` JSON loader; `ml/results.md` run log; `ml/reports/` logs, confusion matrices.
+- `web/src/` camera, landmarks, ringbuffer, features, model, recognizer, ui, main; `web/public/sw.js`.
+- `web/public/models/` committed .task, slr.onnx, labels.json. `data/`, `*.pt`, `ml/build/` ignored.
 
 ## Gotchas
-- Python and TS preprocessing must match within 1e-4 (parity fixtures in web/tests/fixtures).
-  Changing a constant means changing both config files; test_config.py checks they agree.
-- `resample` uses round-half-to-even (np.round); TS implements it explicitly.
-- Feed unmirrored frames to MediaPipe; mirror only the display (CSS).
-- Coords are pixel-proportional: x*W, y*H, z*W. Missing parts are all zeros.
-- Web asset URLs use `import.meta.env.BASE_URL`, never root-absolute `/models/`.
-- mediapipe pulls `opencv-contrib-python`, so `opencv-python` is not pinned (avoids two cv2 wheels).
-- Python 3.11 and npm come from the spec (workspace default is 3.12+/pnpm).
-- ml scripts use flat imports (`import config`); `ml/conftest.py` adds ml/ to sys.path for pytest.
+- Python/TS preprocessing must match within 1e-4: regenerate `web/tests/fixtures/parity.json`
+  with export_onnx.py after any change to features or the model.
+- `resample` uses exact integer round-half-to-even in both languages.
+- Feed unmirrored frames to MediaPipe; only the display is mirrored (CSS). Coords: x*W, y*H, z*W.
+- MediaPipe handedness "Left" = signer's left on unmirrored frames (measured, 91%).
+- Web asset URLs use `import.meta.env.BASE_URL`. Bump `CACHE` in sw.js when models change.
+- slr.onnx stores weights as fp16 + Cast (export picks the smallest variant within 1 pp of fp32).
+- mediapipe pulls `opencv-contrib-python`, so `opencv-python` is not pinned.
+- Results rows in results.md get `-dirty` if tracked files (other than results.md) differ from HEAD.
+- Commit after each finished step (user preference); never push or deploy without asking.

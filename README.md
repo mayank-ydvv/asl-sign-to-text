@@ -1,91 +1,153 @@
-# Sign Language Recognition (WLASL100, in the browser)
+# Sign → Text: real-time ASL recognition in the browser
 
-Real-time American Sign Language word recognition from a webcam. MediaPipe extracts hand and
-body landmarks, a small Conv1D + BiGRU model classifies the sign, and the word appears on screen.
-Everything runs in the browser: no video, landmark or result leaves the device.
+Sign an American Sign Language word in front of your webcam and see it appear as text, live,
+with no server: landmark detection and the sign classifier both run on your device.
 
-**Status:** Phases 0–2 done (scaffold, data check, landmarks); later phases in progress. The full README (demo, results, reproduction) comes in Phase 8.
+**Live demo:** not deployed yet (see [Deploy](#deploy)).
 
-## Install
+![Demo GIF placeholder: record a short clip of signing three words](docs/demo.gif)
 
-Python 3.11 with [uv](https://docs.astral.sh/uv/), Node 22.12+ (tested on Node 24).
+## How it works
+
+```
+OFFLINE (Python, run once)
+WLASL100 videos ──► extract.py (MediaPipe Tasks, parallel) ──► data/{train,val,test}/*.npy (F,49,3)
+     ──► train.py (preprocess + augment, Conv1D+BiGRU, PyTorch) ──► model.pt
+     ──► export_onnx.py ──► slr.onnx + labels.json + parity fixtures
+
+LIVE (browser, every frame)
+webcam ──► landmarks.ts (tasks-vision) ──► ring buffer (last 1.6 s)
+     ──► features.ts (same preprocessing as Python) ──► model.ts (onnxruntime-web)
+     ──► recognizer.ts (threshold + voting) ──► ui.ts (text, top-3, speech)
+```
+
+1. **Landmarks.** MediaPipe's Pose (lite) and Hand landmarkers give 49 points per frame: nose,
+   shoulders, elbows, wrists and 21 points per hand. Hands are matched to the pose wrists, so left
+   and right stay consistent.
+2. **Features.** A clip is trimmed to the frames that contain hands, centred on the shoulders,
+   scaled by shoulder width, and resampled to 32 steps. Each step has 147 positions plus 147 velocities.
+3. **Model.** Linear → Conv1D (residual) → 2-layer bidirectional GRU → mean+max pooling → 100 classes
+   (1.43 M parameters).
+4. **Live recognition.** Every 4th frame the last 1.6 s is classified. A word is accepted when 3
+   predictions in a row agree above 60% confidence. The same word repeats only after the hands
+   leave the frame.
+
+Python and TypeScript preprocessing are tested to match within 1e-4 on 22 recorded clips.
+
+## Results
+
+All numbers come from the commands in [Reproduce](#reproduce). Logs are in `ml/reports/` and the
+table of runs is in `ml/results.md`.
+
+| | top-1 | top-5 |
+|---|---|---|
+| validation (165 clips) | 72.7% | 88.5% |
+| test (100 clips) | 70.0% | 86.0% |
+
+Ablations (mean of 2 seeds, val top-1): main 72.1, no velocity 70.6, no mirror augmentation 70.3,
+hidden 128 70.3, hidden 256 70.9. All within the noise of a 165-clip validation set.
+
+| item | measured |
+|---|---|
+| model file (`slr.onnx`, fp16 weights) | 2.87 MB (fp32: 5.72 MB, same accuracy) |
+| landmark extraction, 65,896 frames | 289 s on a 10-core Apple M4 |
+| training epoch | 0.8 s (Apple M4, MPS) |
+| `prep()` in browser | 0.1–0.4 ms |
+| model inference in browser (wasm) | 2–4 ms |
+| landmark detection in browser (pose + hands, M4) | 22–40 ms per frame |
+| first-load download (gzip) | 21.6 MB (46.9 MB uncompressed), then cached |
+| browser vs Python, 9 test videos | same top-1 prediction on 9/9 |
+
+Live webcam FPS has not been measured yet; the landmark timings above put it at about 25–45 FPS
+on an M4.
+
+## Reproduce
+
+Requirements: Python 3.11 with [uv](https://docs.astral.sh/uv/), Node 22.12+ (tested on Node 24).
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install -r ml/requirements.txt
-cd web && npm install
+cd web && npm install && cd ..
 ```
 
-## Data
+### 1. Data
 
 The dataset is downloaded by hand and never committed. WLASL100 is the first 100 glosses of
-`WLASL_v0.3.json` (2,038 instances: 1,442 train / 338 val / 258 test).
+`WLASL_v0.3.json` (2,038 instances).
 
-1. Videos: the Kaggle mirror [risangbaskoro/wlasl-processed](https://www.kaggle.com/datasets/risangbaskoro/wlasl-processed)
-   (about 5 GB). It holds `videos/{video_id}.mp4` plus a copy of `WLASL_v0.3.json`. Many of the
-   original YouTube links are dead, so the official downloader in the
-   [WLASL repo](https://github.com/dxli94/WLASL) recovers fewer videos.
-2. JSON: [`start_kit/WLASL_v0.3.json`](https://github.com/dxli94/WLASL/blob/master/start_kit/WLASL_v0.3.json)
-   (also inside the Kaggle archive).
-3. Unzip so you have `data/wlasl/WLASL_v0.3.json` and `data/wlasl/videos/*.mp4`, or point
-   `WLASL_DIR` at the unzipped folder.
-4. Check it:
+- Videos: the Kaggle mirror [risangbaskoro/wlasl-processed](https://www.kaggle.com/datasets/risangbaskoro/wlasl-processed)
+  (about 5 GB) with `videos/{video_id}.mp4` and `WLASL_v0.3.json`.
+- Put them at `data/wlasl/WLASL_v0.3.json` and `data/wlasl/videos/`, or set `WLASL_DIR`.
 
 ```bash
 .venv/bin/python ml/check_data.py
 ```
 
-This prints videos found per split and whether the videos are already trimmed per instance
-(which sets `USE_FRAME_RANGE` in `ml/config.py`).
+The mirror has 1,013 of the 2,038 WLASL100 videos (train 748, val 165, test 100). All of them are
+already trimmed per instance, so `USE_FRAME_RANGE = False`.
 
-**Findings (Kaggle mirror, downloaded 2026-12-04):** 1,013 of 2,038 WLASL100 instances have a
-video (train 748/1,442, val 165/338, test 100/258). None are unreadable. The mirror is missing all
-135 YouTube-sourced instances that carry a frame range. Every present video spans its whole
-instance (`frame_start=1, frame_end=-1`), and WLASL's `preprocess.py` trims YouTube sources
-before saving `videos/{video_id}.mp4`, so `USE_FRAME_RANGE = False`.
-
-## Landmarks
+### 2. Landmarks
 
 ```bash
-.venv/bin/python ml/extract.py --limit 10            # quick test
-.venv/bin/python ml/extract.py                       # all videos (resumable)
-.venv/bin/python ml/inspect_landmarks.py 07068 17710 # overlay PNGs -> ml/reports/inspect/
+.venv/bin/python ml/extract.py --limit 10             # quick test
+.venv/bin/python ml/extract.py                        # all videos (parallel, resumable)
+.venv/bin/python ml/inspect_landmarks.py 07068 17710  # overlay PNGs -> ml/reports/inspect/
 .venv/bin/python ml/inspect_landmarks.py --handedness 10
 ```
 
-**Findings:** 1,013 clips extracted (train 748, val 165, test 100), 65,896 frames, 19–195
-frames per clip (median 65). 289 s for 65k frames on a 10-core Apple M4 (226 frames/s). The pose
-is found in 99.7% of frames; one clip has fewer than 4 hand frames and is dropped in training.
-Overlays confirm the left/right assignment. On these unmirrored videos MediaPipe's handedness
-label `"Left"` is the signer's left hand (91% agreement with the pose wrists), so
-`HANDEDNESS_LEFT_LABEL = "Left"` (only used when no pose is found).
-
-## Train, evaluate, export
+### 3. Train, evaluate, export
 
 ```bash
 .venv/bin/python ml/train.py --no-aug --classes 10 --epochs 60 --tag overfit-10cls --out ml/checkpoints/overfit10.pt
-.venv/bin/python ml/train.py --tag main      # -> ml/model.pt, appends to ml/results.md
-.venv/bin/python ml/evaluate.py              # -> ml/reports/
-bash ml/run_ablations.sh                     # Phase 4 ablations
-.venv/bin/python ml/export_onnx.py           # -> web/public/models/slr.onnx, labels.json, parity fixtures
+.venv/bin/python ml/train.py --tag main               # -> ml/model.pt, row in ml/results.md
+.venv/bin/python ml/evaluate.py                       # confusion matrix etc. -> ml/reports/
+bash ml/run_ablations.sh                              # ablations (~20 min)
+.venv/bin/python ml/export_onnx.py                    # -> web/public/models/, parity fixtures
 ```
 
-Results so far (main model, 747 train clips): val 72.7 / 88.5, test 70.0 / 86.0 top-1 / top-5.
-Ablations are in `ml/results.md`. The shipped `slr.onnx` stores its weights as float16 with a Cast
-back to float32 (2.87 MB instead of 5.72 MB, same test accuracy). Dynamic int8 can't quantize the
-GRU, so it only saved 7%.
-
-## Run
+### 4. Web app
 
 ```bash
-.venv/bin/pytest ml/tests -q      # Python tests
-cd web && npm test                # web tests
-cd web && npm run dev             # dev server at http://localhost:5173
+.venv/bin/pytest ml/tests -q
+cd web
+npm test
+npm run dev        # http://localhost:5173  (?debug=1 shows timings)
+npm run build      # -> web/dist
 ```
 
 The camera needs HTTPS or `localhost`.
 
-## Layout
+## Deploy
 
-- `ml/` — landmark extraction, preprocessing, training, evaluation and ONNX export (Python).
-- `web/` — the browser app (Vite + TypeScript, no framework).
+`.github/workflows/deploy.yml` runs the Python and web tests, builds `web/` with the repository
+name as base path and deploys `web/dist` to GitHub Pages on every push to `main`. One-time setup:
+push the repo to GitHub, then Settings → Pages → Source: **GitHub Actions**.
+
+## Privacy
+
+Video frames, landmarks and results never leave the browser. The only network traffic is
+downloading the app and its model files, which the service worker caches for later visits.
+
+## Limitations
+
+- 100 words, signed one at a time; no continuous signing or grammar.
+- No facial expressions or mouth shapes, which carry meaning in ASL.
+- Trained on 747 clips (half of WLASL100 is missing from the public mirror), so accuracy varies
+  with signer, lighting, framing and camera angle.
+- ASL only.
+
+## Future work
+
+- Get the missing WLASL100 videos (the authors share them on request) and retrain.
+- Add face landmarks for non-manual signals.
+- Continuous recognition with a CTC model instead of isolated words.
+- Practice mode: show a word, grade the attempt.
+
+## Credits
+
+- Dataset: D. Li, C. Rodriguez, X. Yu, H. Li. *Word-level Deep Sign Language Recognition from
+  Video: A New Large-scale Dataset and Methods Comparison.* WACV 2020.
+  [github.com/dxli94/WLASL](https://github.com/dxli94/WLASL)
+- Landmarks: [Google MediaPipe](https://ai.google.dev/edge/mediapipe) (Pose and Hand Landmarker).
+- Inference: [ONNX Runtime Web](https://onnxruntime.ai/).
