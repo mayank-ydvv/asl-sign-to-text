@@ -140,6 +140,10 @@ push the repo to GitHub, then Settings → Pages → Source: **GitHub Actions**.
 
 Video frames, landmarks and results never leave the browser. The only network traffic is
 downloading the app and its model files, which the service worker caches for later visits.
+MediaPipe's web library sends usage logs to `odml.pa.googleapis.com`; the page's
+Content-Security-Policy (`connect-src 'self'`) blocks them, so the console shows a CSP error for
+each one. Checked on the dev server's e2e page (20 log requests made without the policy, all
+blocked with it) and the production preview (11 requests, all same-origin).
 
 ## Limitations
 

@@ -26,6 +26,7 @@ phases from the original spec; README has results and the full reproduce steps.
 - `resample` uses exact integer round-half-to-even in both languages.
 - Feed unmirrored frames to MediaPipe; only the display is mirrored (CSS). Coords: x*W, y*H, z*W.
 - MediaPipe handedness "Left" = signer's left on unmirrored frames (measured, 91%).
+- index.html CSP `connect-src 'self'` blocks MediaPipe's telemetry POSTs; any new host must be added there.
 - Web asset URLs use `import.meta.env.BASE_URL`. Bump `CACHE` in sw.js when models change.
 - slr.onnx stores weights as fp16 + Cast (export picks the smallest variant within 1 pp of fp32).
 - mediapipe pulls `opencv-contrib-python`, so `opencv-python` is not pinned.
