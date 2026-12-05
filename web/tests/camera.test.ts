@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Camera } from '../src/camera';
+import { Camera, CameraError } from '../src/camera';
 
 /** Minimal stand-in for HTMLVideoElement: frames are "presented" by calling present(). */
 class FakeVideo {
@@ -30,13 +30,17 @@ class FakeVideo {
 }
 
 const fakeStream = () => {
-  const track = { stop() {}, addEventListener() {}, getSettings: () => ({ deviceId: 'cam' }) };
-  return { getTracks: () => [track], getVideoTracks: () => [track] };
+  const track = { stopped: false, stop() { this.stopped = true; }, addEventListener() {},
+    getSettings: () => ({ deviceId: 'cam' }) };
+  return { track, getTracks: () => [track], getVideoTracks: () => [track] };
 };
+
+/** getUserMedia for the next call; tests replace it to delay or reject. */
+let getUserMedia: () => Promise<unknown> = async () => fakeStream();
 
 beforeAll(() => {
   Object.defineProperty(globalThis, 'navigator', {
-    value: { mediaDevices: { getUserMedia: async () => fakeStream() } },
+    value: { mediaDevices: { getUserMedia: () => getUserMedia() } },
     configurable: true,
   });
 });
@@ -70,5 +74,59 @@ describe('Camera frame loop', () => {
     cam.stop();
     expect(cam.kind).toBe(null);
     expect(cam.active).toBe(false);
+  });
+
+  it('a video opened while the camera permission prompt is up wins, with one frame loop', async () => {
+    const video = new FakeVideo();
+    const cam = new Camera(video as unknown as HTMLVideoElement);
+    let calls = 0;
+    cam.onFrame(() => calls++);
+    const stream = fakeStream();
+    let grant: (s: unknown) => void = () => undefined;
+    getUserMedia = () => new Promise((r) => { grant = r; });
+
+    const camStart = cam.start();
+    expect(await cam.startFile(new Blob(['x']))).toBe(true);
+    grant(stream); // the user allows the camera after the video already started
+    expect(await camStart).toBe(false);
+
+    expect(cam.kind).toBe('file');
+    expect(stream.track.stopped).toBe(true); // the late camera stream is not left running
+    expect(video.srcObject).toBe(null);
+    video.present(1);
+    expect(calls).toBe(1);
+    getUserMedia = async () => fakeStream();
+  });
+
+  it('a stop during the permission prompt leaves the camera off', async () => {
+    const video = new FakeVideo();
+    const cam = new Camera(video as unknown as HTMLVideoElement);
+    const stream = fakeStream();
+    let grant: (s: unknown) => void = () => undefined;
+    getUserMedia = () => new Promise((r) => { grant = r; });
+    const camStart = cam.start();
+    cam.stop();
+    grant(stream);
+    expect(await camStart).toBe(false);
+    expect(cam.active).toBe(false);
+    expect(stream.track.stopped).toBe(true);
+    getUserMedia = async () => fakeStream();
+  });
+
+  it('turns getUserMedia errors into readable messages', async () => {
+    const cam = new Camera(new FakeVideo() as unknown as HTMLVideoElement);
+    const cases: [string, RegExp][] = [
+      ['NotAllowedError', /permission was denied/],
+      ['NotFoundError', /No camera was found/],
+      ['NotReadableError', /in use by another app/],
+      ['OverconstrainedError', /not available/],
+    ];
+    for (const [name, msg] of cases) {
+      getUserMedia = async () => { throw new DOMException('x', name); };
+      const err = await cam.start().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(CameraError);
+      expect((err as Error).message).toMatch(msg);
+    }
+    getUserMedia = async () => fakeStream();
   });
 });

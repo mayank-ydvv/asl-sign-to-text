@@ -251,14 +251,16 @@ async function startCamera(): Promise<void> {
   const btn = $<HTMLButtonElement>('btn-camera');
   btn.disabled = true;
   try {
+    let started: boolean;
     try {
-      await camera.start(settings.deviceId || undefined);
+      started = await camera.start(settings.deviceId || undefined);
     } catch (e) {
       if (!settings.deviceId) throw e;
       settings.deviceId = ''; // saved camera gone: fall back to the default one
       saveSettings(settings);
-      await camera.start();
+      started = await camera.start();
     }
+    if (!started) return; // another source (or Stop) took over while this one was starting
     sourceStarted();
     await fillCameraList();
   } catch (e) {
@@ -276,7 +278,7 @@ async function startFile(file: File): Promise<void> {
   const btn = $<HTMLButtonElement>('btn-camera');
   btn.disabled = true;
   try {
-    await camera.startFile(file);
+    if (!(await camera.startFile(file))) return;
     sourceStarted();
     ui.toast(`Playing ${file.name}`);
   } catch (e) {

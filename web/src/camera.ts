@@ -28,6 +28,8 @@ export class Camera {
   private lastTime = -1;
   private vfcHandle = 0;
   private rafHandle = 0;
+  /** Bumped by stop(): a start that awaited across a stop (or another start) gives up. */
+  private session = 0;
   /** What is playing: the webcam, a video file, or nothing. */
   kind: SourceKind | null = null;
 
@@ -60,22 +62,29 @@ export class Camera {
     this.fileEndedCb = cb;
   }
 
-  /** Play a local video file (once, at normal speed) instead of the webcam. */
-  async startFile(file: Blob): Promise<void> {
+  /**
+   * Play a local video file (once, at normal speed) instead of the webcam.
+   * Resolves false if another start or a stop happened meanwhile.
+   */
+  async startFile(file: Blob): Promise<boolean> {
     this.stop();
+    const session = this.session;
     this.fileUrl = URL.createObjectURL(file);
     this.video.loop = false;
     this.video.src = this.fileUrl;
     try {
       await this.video.play();
     } catch (e) {
+      if (session !== this.session) return false;
       this.stop();
       const unsupported = e instanceof DOMException && e.name === 'NotSupportedError';
       throw new CameraError(unsupported
         ? 'This browser cannot play that video format. Try an MP4 (H.264) or WebM file.'
         : `The video could not be played (${e instanceof Error ? e.message : String(e)}).`);
     }
+    if (session !== this.session) return false;
     this.begin('file');
+    return true;
   }
 
   /** Resume a video file that the browser paused (it pauses muted video in background tabs). */
@@ -85,13 +94,16 @@ export class Camera {
     }
   }
 
-  async start(deviceId?: string): Promise<void> {
+  /** Start the webcam. Resolves false if another start or a stop happened meanwhile. */
+  async start(deviceId?: string): Promise<boolean> {
     this.stop();
+    const session = this.session;
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new CameraError('This browser cannot access the camera (it needs HTTPS or localhost).');
     }
+    let stream: MediaStream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
           width: { ideal: 640 },
@@ -100,9 +112,15 @@ export class Camera {
         },
       });
     } catch (e) {
+      if (session !== this.session) return false;
       const name = e instanceof DOMException ? e.name : '';
       throw new CameraError(MESSAGES[name] ?? `Could not start the camera (${String(e)}).`);
     }
+    if (session !== this.session) {
+      stream.getTracks().forEach((t) => t.stop()); // superseded while the permission prompt was up
+      return false;
+    }
+    this.stream = stream;
     for (const track of this.stream.getVideoTracks()) {
       track.addEventListener('ended', () => {
         if (!this.running) return;
@@ -114,13 +132,17 @@ export class Camera {
     try {
       await this.video.play();
     } catch (e) {
+      if (session !== this.session) return false;
       this.stop(); // don't leave the camera (and its light) on
       throw new CameraError(`The camera could not be started (${e instanceof Error ? e.message : String(e)}).`);
     }
+    if (session !== this.session) return false;
     this.begin('camera');
+    return true;
   }
 
   stop(): void {
+    this.session++;
     this.running = false;
     this.kind = null;
     // A pending callback would otherwise fire on the next session's first frame and start a
