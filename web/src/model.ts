@@ -3,13 +3,15 @@
 // the WebGPU build of the runtime would add ~3 MB (gzipped) to the first load.
 
 import * as ort from 'onnxruntime-web/wasm';
-import { FEAT_DIM, N_CLASSES, T } from './config';
+import { FEAT_DIM, N_CLASSES, N_OUT, NONE_CLASS, T } from './config';
 import type { Guess } from './recognizer';
 
 export class Model {
   /** Fill this with features (T * 294), then call predict(). */
   readonly input = new Float32Array(T * FEAT_DIM);
-  readonly probs = new Float32Array(N_CLASSES);
+  /** Softmax over the words and, last, "not a sign". */
+  readonly probs = new Float32Array(N_OUT);
+  private readonly wordProbs = this.probs.subarray(0, N_CLASSES);
   readonly top: Guess[] = [{ idx: 0, p: 0 }, { idx: 0, p: 0 }, { idx: 0, p: 0 }];
   lastMs = 0;
   private readonly tensor: ort.Tensor;
@@ -28,13 +30,18 @@ export class Model {
     return m;
   }
 
-  /** Run the model on `input`; fills probs and top (best first). */
+  /** Probability of "not a sign" from the last predict(). */
+  get pNone(): number {
+    return this.probs[NONE_CLASS];
+  }
+
+  /** Run the model on `input`; fills probs and top (best three words, best first). */
   async predict(): Promise<Guess[]> {
     const t0 = performance.now();
     const out = await this.session.run(this.feeds);
     const logits = out.logits.data as Float32Array;
     softmax(logits, this.probs);
-    top3(this.probs, this.top);
+    top3(this.wordProbs, this.top);
     out.logits.dispose();
     this.lastMs = performance.now() - t0;
     return this.top;

@@ -10,7 +10,7 @@ import { prep } from './features';
 import { hasHand } from './recognizer';
 import { Landmarks, type Delegate } from './landmarks';
 import { Model } from './model';
-import { DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
+import { bestGuess, DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
 
 interface Case { id: string; label: number; fps: number; py_pred: number; py_p: number; py_raw: number[][] }
 interface Result {
@@ -105,7 +105,7 @@ async function liveCase(dir: string, c: LiveCase, lm: Landmarks, model: Model, l
   const words: string[] = [];
   const classify = async (final: boolean) => {
     prep(rec.window, rec.windowFrames, model.input);
-    const best = (await model.predict())[0];
+    const best = bestGuess(await model.predict(), model.pNone);
     const a = final ? rec.decideFinal(best) : rec.decide(best);
     if (a !== NONE) words.push(labels[a]);
   };

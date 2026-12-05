@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { POS_DIM } from '../src/config';
-import { NONE, Recognizer } from '../src/recognizer';
+import { bestGuess, DEFAULT_SETTINGS, NONE, Recognizer } from '../src/recognizer';
 
 const HAND = new Float32Array(POS_DIM).fill(1);
 const EMPTY = new Float32Array(POS_DIM);
@@ -113,5 +113,15 @@ describe('Recognizer', () => {
     expect(play()).toBe(NONE); // same source continuing: no repeat of the last word
     r.restart();
     expect(play()).toBe(3); // new source: accepted again
+  });
+});
+
+describe('bestGuess', () => {
+  it('votes with the best word unless "not a sign" is at least as likely', () => {
+    const top = [{ idx: 4, p: 0.5 }, { idx: 1, p: 0.2 }, { idx: 2, p: 0.1 }];
+    expect(bestGuess(top, 0.3)).toBe(top[0]);
+    expect(bestGuess(top, 0.5)).toEqual({ idx: NONE, p: 0.5 });
+    const r = new Recognizer({ ...DEFAULT_SETTINGS, votes: 1 });
+    expect(r.decide(bestGuess(top, 0.9))).toBe(NONE); // a confident "not a sign" adds nothing
   });
 });

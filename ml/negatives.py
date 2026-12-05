@@ -5,12 +5,27 @@ same form. Missing points stay exactly 0 (never interpolated from or to a missin
   lead_in / lead_out: the first / last NEG_PART of a clip (hands rising or lowering, sign unfinished)
   transition: the end of one clip, a short bridge, the start of another (the gap between two signs)
   still: one frame held with landmark-level jitter and a slow drift (hands resting in view)
+sample() then stretches each negative (by interpolation, so frames stay distinct) to the length of a
+random clip: otherwise few distinct frames, e.g. a sign at a low frame rate, would mean "not a sign".
 """
 import numpy as np
 
 import config
 
 _HANDS = slice(config.N_POSE, config.N_POINTS)
+
+
+def stretch(s: np.ndarray, n: int) -> np.ndarray:
+    """Resample s to n frames by linear interpolation; a point missing on either side is not
+    interpolated (the nearer frame is used)."""
+    t = np.linspace(0, len(s) - 1, n)
+    i0 = np.floor(t).astype(int)
+    i1 = np.minimum(i0 + 1, len(s) - 1)
+    w = (t - i0)[:, None, None]
+    a, b = s[i0].astype(np.float64), s[i1].astype(np.float64)
+    both = (np.any(a != 0, axis=-1) & np.any(b != 0, axis=-1))[..., None]
+    out = np.where(both, (1 - w) * a + w * b, np.where(w < 0.5, a, b))
+    return out.astype(np.float32)
 
 
 def _piece(n: int, rng: np.random.Generator) -> int:
@@ -50,7 +65,12 @@ def still(s: np.ndarray, n: int, rng: np.random.Generator) -> np.ndarray:
 
 
 def sample(clips: list[np.ndarray], rng: np.random.Generator) -> np.ndarray:
-    """One random negative from clips (each kind equally likely)."""
+    """One random negative from clips (each kind equally likely), as long as a random clip."""
+    s = _sample(clips, rng)
+    return stretch(s, len(clips[rng.integers(len(clips))]))
+
+
+def _sample(clips: list[np.ndarray], rng: np.random.Generator) -> np.ndarray:
     kind = rng.integers(4)
     s = clips[rng.integers(len(clips))]
     if kind == 0:
@@ -59,5 +79,4 @@ def sample(clips: list[np.ndarray], rng: np.random.Generator) -> np.ndarray:
         return lead_out(s, rng)
     if kind == 2:
         return transition(s, clips[rng.integers(len(clips))], rng)
-    n = len(clips[rng.integers(len(clips))])  # same length distribution as the clips
-    return still(s, max(config.MIN_FRAMES, round(n * rng.uniform(*config.AUG_CROP))), rng)
+    return still(s, len(s), rng)

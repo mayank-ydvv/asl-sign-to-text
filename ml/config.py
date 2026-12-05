@@ -69,7 +69,7 @@ MAX_LR = 2e-3
 WEIGHT_DECAY = 1e-2
 LABEL_SMOOTHING = 0.1
 AUG_CROP = (0.6, 1.0)  # a 1.6 s live window covers >= ~60% of most signs
-AUG_SPEED = (0.5, 1.25)  # resample length x this: 12.5-31 fps for 25 fps videos
+AUG_SPEED = (0.35, 1.25)  # resample length x this: 9-31 fps for 25 fps videos
 # "Not a sign" negatives, cut from the same split's clips (ml/negatives.py)
 NONE_RATIO = 0.3  # negatives per epoch, as a fraction of the training clips
 NEG_PART = (0.1, 0.3)  # lead-in/lead-out/transition pieces: this fraction of a clip's hand span

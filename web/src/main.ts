@@ -6,7 +6,7 @@ import { prep } from './features';
 import { Landmarks } from './landmarks';
 import { Model } from './model';
 import { Practice } from './practice';
-import { DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
+import { bestGuess, DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
 import {
   $, buildWordList, currentView, drawSkeleton, hideLoading, loadingError, loadSettings, saveSettings,
   setLoading, showView, type Settings, Ui,
@@ -116,9 +116,10 @@ async function classify(final: boolean): Promise<void> {
     const top = await model.predict();
     if (gen !== generation) return;
     timing.infer = ema(timing.infer, model.lastMs);
-    ui.showPrediction(top, settings.threshold);
+    const best = bestGuess(top, model.pNone);
+    ui.showPrediction(top, settings.threshold, best.idx === NONE ? best.p : null);
     if (inPractice()) practice.observe(model.probs);
-    const accepted = final ? recognizer.decideFinal(top[0]) : recognizer.decide(top[0]);
+    const accepted = final ? recognizer.decideFinal(best) : recognizer.decide(best);
     if (accepted === NONE) return;
     if (inPractice()) gradePractice(accepted);
     else addWord(labels[accepted]);

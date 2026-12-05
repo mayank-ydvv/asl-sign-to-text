@@ -131,14 +131,15 @@ export class Ui {
     this.chipHands.textContent = on ? 'Hands: yes' : 'Hands: no';
   }
 
-  showPrediction(top: Guess[], threshold: number): void {
+  /** pNone: probability of "not a sign" when it beat every word, else null. */
+  showPrediction(top: Guess[], threshold: number, pNone: number | null = null): void {
     this.idle = false;
-    const best = top[0];
-    this.guess.classList.remove('idle');
-    this.guess.textContent = this.labels[best.idx] ?? '—';
-    this.barFill.style.width = `${(best.p * 100).toFixed(1)}%`;
-    this.barFill.classList.toggle('ok', best.p > threshold);
-    this.conf.textContent = `${Math.round(best.p * 100)}%`;
+    const p = pNone ?? top[0].p;
+    this.guess.classList.toggle('idle', pNone !== null);
+    this.guess.textContent = pNone !== null ? 'Not a sign' : (this.labels[top[0].idx] ?? '—');
+    this.barFill.style.width = `${(p * 100).toFixed(1)}%`;
+    this.barFill.classList.toggle('ok', pNone === null && p > threshold);
+    this.conf.textContent = `${Math.round(p * 100)}%`;
     for (let i = 0; i < 3; i++) {
       this.top3[i].w.textContent = this.labels[top[i].idx] ?? '—';
       this.top3[i].p.textContent = `${(top[i].p * 100).toFixed(0)}%`;

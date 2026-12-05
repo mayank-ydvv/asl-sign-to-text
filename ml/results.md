@@ -87,3 +87,5 @@ button: same hit/miss on all 9 (the word lists differ on 3), at 23–30 FPS on a
 The single/multi split was made after seeing the results, from the titles alone. Failure modes:
 words added while the person talks or gestures between signs (e.g. "white" four times during
 "happy birthday"); "dog" is a frequent wrong guess (5 clips); 9 clips gave no word at all.
+| 2026-12-06 | 7a40272-dirty | control-speedaug | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=off | 71.5 | 93.3 | 69.0 | 89.0 |
+| 2026-12-06 | 7a40272-dirty | none-0.3 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 | 67.9 | 92.1 | 65.0 | 87.0 |

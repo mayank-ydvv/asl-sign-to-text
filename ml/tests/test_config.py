@@ -30,7 +30,7 @@ def test_mirror_is_involution():
 def test_contract_matches_web_config():
     assert ts_int_list("POSE_IDX") == config.POSE_IDX
     assert ts_int_list("MIRROR") == config.MIRROR
-    for name in ["T", "N_CLASSES", "N_POINTS", "POS_DIM", "FEAT_DIM", "VOTES", "PREDICT_EVERY",
+    for name in ["T", "N_CLASSES", "NONE_CLASS", "N_OUT", "N_POINTS", "POS_DIM", "FEAT_DIM", "VOTES", "PREDICT_EVERY",
                  "MIN_WINDOW_FRAMES", "REPEAT_GAP_FRAMES"]:
         assert int(ts_value(name)) == getattr(config, name), name
     assert ts_value("HANDEDNESS_LEFT_LABEL").strip("'\"") == config.HANDEDNESS_LEFT_LABEL

@@ -2,6 +2,9 @@
 
 export const T = 32;
 export const N_CLASSES = 100;
+/** Extra model output after the words: "not a sign" (votes for nothing). */
+export const NONE_CLASS = 100;
+export const N_OUT = 101;
 export const N_POINTS = 49;
 export const POS_DIM = 147;
 export const FEAT_DIM = 294;

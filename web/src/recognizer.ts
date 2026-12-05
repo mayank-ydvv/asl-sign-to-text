@@ -32,6 +32,15 @@ export const DEFAULT_SETTINGS: RecognizerSettings = {
 
 export type StepKind = 'wait' | 'nohands' | 'classify';
 
+const NO_SIGN: Guess = { idx: NONE, p: 0 };
+
+/** The guess to vote with: the best word, or NONE when "not a sign" is at least as likely. */
+export function bestGuess(top: readonly Guess[], pNone: number): Guess {
+  if (pNone < top[0].p) return top[0];
+  NO_SIGN.p = pNone;
+  return NO_SIGN;
+}
+
 export class Recognizer {
   settings: RecognizerSettings;
   /** Raw frames of the current window (valid after step() returned 'classify'). */

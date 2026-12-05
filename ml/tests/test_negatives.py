@@ -55,5 +55,17 @@ def test_sample_returns_valid_sequences():
     clips = [clip(n, seed=n) for n in (20, 40, 60)]
     for _ in range(50):
         s = N.sample(clips, rng)
-        assert s.ndim == 3 and s.shape[1:] == (config.N_POINTS, 3) and len(s) >= config.MIN_FRAMES
+        assert s.ndim == 3 and s.shape[1:] == (config.N_POINTS, 3)
+        assert len(s) in (20, 40, 60)  # length of one of the clips
         assert np.any(s[:, HANDS] != 0)
+
+
+def test_stretch_interpolates_and_keeps_missing_points():
+    s = clip(8)
+    st = N.stretch(s, 29)  # 8 -> 29 frames: every 4th output frame is an input frame
+    assert st.shape == (29, config.N_POINTS, 3)
+    np.testing.assert_allclose(st[::4], s, rtol=1e-6)
+    np.testing.assert_allclose(st[2, config.LEFT_HAND], (s[0, config.LEFT_HAND] + s[1, config.LEFT_HAND]) / 2,
+                               rtol=1e-5)
+    assert len(np.unique(st[:, config.LEFT_HAND].reshape(29, -1), axis=0)) == 29  # no duplicates
+    assert np.all(st[:4, config.RIGHT_HAND] == 0)  # right hand missing in frames 0-1: not invented
