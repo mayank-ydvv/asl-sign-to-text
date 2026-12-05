@@ -63,3 +63,20 @@ accepted words are right. Offline clip accuracy is 72.7%; the gap likely comes f
 longer clip and from the 3-vote requirement on short clips (5th–95th percentile of val clip length 1.0–3.4 s at 30 fps,
 median 2.3 s; not measured against the window). The default
 (0.6, 3 votes) is unchanged; the threshold slider in Settings trades misses for wrong words.
+
+## YouTube clips through the browser app (2026-12-06)
+
+50 short public YouTube ASL clips for 27 of the 100 words (2 per word where found; none of them
+in WLASL's URL list), downloaded for this test only and deleted afterwards. Each clip was replayed
+through the app's own modules in Chrome (`web/e2e.html?live=<dir>`: landmarks → recognizer →
+features → model, 25 frames per second, final decision when the clip ends). 9 clips were also
+played in real time through the "Open a video file" button: same outcome, 23–30 FPS on an M4.
+
+| clips | target word added | words added that were right |
+|---|---|---|
+| 38 single-sign lessons (one signer, one word, often repeated) | 27 (71%) | 41 of 58 (71%) |
+| 12 sentences, multi-sign lessons, animated avatar | 2 (17%) | 2 of 20 (10%) |
+
+Failure modes seen: words added while the person talks or gestures between signs (e.g. "white" four
+times during "happy birthday"); "dog" is a frequent wrong guess (5 clips); 6 single-sign clips gave
+no word (sign too short or confidence below 0.6).

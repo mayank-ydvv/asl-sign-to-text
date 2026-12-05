@@ -213,7 +213,8 @@ function nextPracticeWord(skip = false): void {
 function gradePractice(accepted: number): void {
   if (practiceWaiting) return;
   const a = practice.grade(accepted);
-  const conf = `${Math.round(a.targetP * 100)}% confidence for “${labels[practice.target]}”`;
+  const pct = a.targetP < 0.01 ? '<1%' : `${Math.round(a.targetP * 100)}%`;
+  const conf = `${pct} confidence for “${labels[practice.target]}”`;
   if (a.pass) {
     renderPractice(`✓ Correct! ${conf}`, 'pass');
     practiceWaiting = true;
@@ -292,6 +293,7 @@ function stopCamera(idleText = 'Camera off'): void {
   ui.setHands(false);
   ui.showIdle(idleText);
   ui.setFps(0);
+  if (DEBUG) $('debug').textContent = 'debug: start the camera or a video to see timings';
   drawSkeleton($('overlay') as HTMLCanvasElement, new Float32Array(147), 1, 1, false);
   setCover('idle', 'Your video stays on this device.');
 }
@@ -414,7 +416,7 @@ async function boot(): Promise<void> {
   $('btn-speak').hidden = !canSpeak;
   if (DEBUG) {
     $('debug').hidden = false;
-    $('debug').textContent = 'debug: start the camera to see timings';
+    $('debug').textContent = 'debug: start the camera or a video to see timings';
   }
 
   camera = new Camera($<HTMLVideoElement>('video'));

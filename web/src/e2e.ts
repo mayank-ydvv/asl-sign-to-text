@@ -1,11 +1,16 @@
-// Dev-only end-to-end check (e2e.html): decode test videos frame by frame in the browser, run the
-// same landmarks -> prep -> model path as the app, and compare with Python (ml/make_e2e_cases.py).
+// Dev-only end-to-end checks (e2e.html), decoding videos frame by frame in the browser:
+// - default: run landmarks -> prep -> model on whole test clips and compare with Python
+//   (ml/make_e2e_cases.py);
+// - ?live=<dir>: replay labelled clips (<dir>list.json: [{word, file, dur}]) through the live
+//   recognizer at LIVE_FPS, like the app does with a video file, and report the words it adds.
+//   Seeking works in background tabs, unlike real-time playback.
 
 import { MODEL_URLS, POS_DIM } from './config';
 import { prep } from './features';
 import { hasHand } from './recognizer';
 import { Landmarks, type Delegate } from './landmarks';
 import { Model } from './model';
+import { DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
 
 interface Case { id: string; label: number; fps: number; py_pred: number; py_p: number; py_raw: number[][] }
 interface Result {
@@ -89,7 +94,50 @@ async function main(): Promise<void> {
   (window as unknown as { __res: unknown }).__res = { summary, results };
 }
 
-main().catch((e) => {
+const LIVE_FPS = 25; // frames the app processed per second in real-time runs on an M4 (FPS chip)
+
+interface LiveCase { word: string; file: string; dur: number }
+
+async function liveCase(dir: string, c: LiveCase, lm: Landmarks, model: Model, labels: string[]) {
+  video.src = dir + c.file;
+  await new Promise((r) => video.addEventListener('loadeddata', r, { once: true }));
+  const rec = new Recognizer(DEFAULT_SETTINGS);
+  const words: string[] = [];
+  const classify = async (final: boolean) => {
+    prep(rec.window, rec.windowFrames, model.input);
+    const best = (await model.predict())[0];
+    const a = final ? rec.decideFinal(best) : rec.decide(best);
+    if (a !== NONE) words.push(labels[a]);
+  };
+  const n = Math.floor(video.duration * LIVE_FPS);
+  for (let i = 0; i < n; i++) {
+    const ts = (i * 1000) / LIVE_FPS;
+    await seek((i + 0.5) / LIVE_FPS);
+    if (rec.step(lm.detect(video, ts), ts) === 'classify') await classify(false);
+  }
+  if (rec.finish() === 'classify') await classify(true);
+  return { word: c.word, file: c.file, dur: c.dur, words, hit: words.includes(c.word), first: words[0] ?? null };
+}
+
+async function live(dir: string): Promise<void> {
+  const list = (await (await fetch(dir + 'list.json')).json()) as LiveCase[];
+  const [pose, hand, slr, labelBytes] = await Promise.all(
+    [MODEL_URLS.pose, MODEL_URLS.hand, MODEL_URLS.slr, MODEL_URLS.labels].map(bytes));
+  const labels = JSON.parse(new TextDecoder().decode(labelBytes)) as string[];
+  const model = await Model.create(slr);
+  const results = [];
+  for (const c of list) {
+    const lm = await Landmarks.create(`${BASE}mediapipe`, pose, hand, DELEGATE);
+    results.push(await liveCase(dir, c, lm, model, labels));
+    lm.close();
+    out.textContent = results.map((r) => JSON.stringify(r)).join('\n');
+    (window as unknown as { __live: unknown }).__live = { done: false, results };
+  }
+  (window as unknown as { __live: unknown }).__live = { done: true, results };
+}
+
+const liveDir = new URLSearchParams(location.search).get('live');
+(liveDir ? live(liveDir) : main()).catch((e) => {
   out.textContent = `failed: ${e}`;
   (window as unknown as { __res: unknown }).__res = { error: String(e) };
 });
