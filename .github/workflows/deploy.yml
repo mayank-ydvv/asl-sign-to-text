@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # no floating major tag upstream
       - run: uv venv --python 3.11 .venv && uv pip install -r ml/requirements.txt
       - run: .venv/bin/pytest ml/tests -q
 
