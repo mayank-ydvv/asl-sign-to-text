@@ -8,7 +8,8 @@ __pycache__/
 data/
 *.npy
 *.pt
-ml/reports/
+ml/reports/inspect/
+ml/checkpoints/
 
 # Web
 node_modules/
@@ -17,3 +18,4 @@ web/dist/
 # Misc
 .env
 .DS_Store
+ml/build/
