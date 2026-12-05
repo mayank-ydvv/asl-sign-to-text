@@ -1,2 +1,362 @@
-// App entry: wiring, app state and view routing (built in Phase 6-7).
+// App entry: loads models, wires camera -> landmarks -> recognizer -> model -> UI, and the views.
 import './styles.css';
+import { Camera, CameraError } from './camera';
+import { MODEL_URLS } from './config';
+import { prep } from './features';
+import { Landmarks } from './landmarks';
+import { Model } from './model';
+import { DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
+import {
+  $, buildWordList, currentView, drawSkeleton, hideLoading, loadingError, loadSettings, saveSettings,
+  setLoading, showView, type Settings, Ui,
+} from './ui';
+
+const BASE = import.meta.env.BASE_URL;
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const DEFAULTS: Settings = { ...DEFAULT_SETTINGS, skeleton: true, deviceId: '' };
+const LOW_FPS = 15;
+
+const settings = loadSettings(DEFAULTS);
+const recognizer = new Recognizer(settings);
+const words: string[] = [];
+let labels: string[] = [];
+let ui: Ui;
+let landmarks: Landmarks;
+let model: Model;
+let camera: Camera;
+
+// ---------------- model download with progress ----------------
+async function fetchAll(urls: string[]): Promise<Uint8Array[]> {
+  const responses = await Promise.all(urls.map(async (u) => {
+    const r = await fetch(u);
+    if (!r.ok) throw new Error(`${u} returned ${r.status}`);
+    return r;
+  }));
+  // Content-Length is the compressed size when the server gzips; grow the total if exceeded.
+  let total = responses.reduce((s, r) => s + Number(r.headers.get('content-length') ?? 0), 0);
+  let received = 0;
+  return Promise.all(responses.map(async (r) => {
+    const reader = r.body!.getReader();
+    const chunks: Uint8Array[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      total = Math.max(total, received);
+      setLoading(received, total);
+    }
+    const out = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
+    let o = 0;
+    for (const c of chunks) {
+      out.set(c, o);
+      o += c.length;
+    }
+    return out;
+  }));
+}
+
+async function load(): Promise<void> {
+  const [labelBytes, poseBytes, handBytes, slrBytes] = await fetchAll([
+    MODEL_URLS.labels, MODEL_URLS.pose, MODEL_URLS.hand, MODEL_URLS.slr,
+  ]);
+  labels = JSON.parse(new TextDecoder().decode(labelBytes)) as string[];
+  setLoading(1, 1, 'Starting the landmark and sign models…');
+  [landmarks, model] = await Promise.all([
+    Landmarks.create(`${BASE}mediapipe`, poseBytes, handBytes),
+    Model.create(slrBytes),
+  ]);
+}
+
+// ---------------- per-frame loop ----------------
+let busy = false;
+let frames = 0;
+let fpsT0 = performance.now();
+let fps = 0;
+let lowFpsSeconds = 0;
+let paused = false;
+const timing = { lm: 0, prep: 0, infer: 0 };
+const ema = (old: number, v: number) => (old ? old * 0.9 + v * 0.1 : v);
+
+function onFrame(video: HTMLVideoElement, ts: number): void {
+  if (paused || video.videoWidth === 0) return;
+  const t0 = performance.now();
+  const frame = landmarks.detect(video, ts);
+  const t1 = performance.now();
+  timing.lm = ema(timing.lm, t1 - t0);
+  drawSkeleton($('overlay') as HTMLCanvasElement, frame, video.videoWidth, video.videoHeight, settings.skeleton);
+  ui.setHands(landmarks.handsVisible);
+
+  const kind = recognizer.step(frame, ts);
+  if (kind === 'nohands') ui.showIdle(landmarks.handsVisible ? 'Keep signing…' : 'No hands in view');
+  if (kind === 'classify' && !busy) {
+    busy = true;
+    const p0 = performance.now();
+    prep(recognizer.window, recognizer.windowFrames, model.input);
+    timing.prep = ema(timing.prep, performance.now() - p0);
+    void classify();
+  }
+  countFrame();
+}
+
+async function classify(): Promise<void> {
+  try {
+    const top = await model.predict();
+    timing.infer = ema(timing.infer, model.lastMs);
+    ui.showPrediction(top, settings.threshold);
+    const accepted = recognizer.decide(top[0]);
+    if (accepted !== NONE) addWord(labels[accepted]);
+  } catch (e) {
+    console.error(e);
+    ui.setModelState('error', 'error');
+  } finally {
+    busy = false;
+  }
+}
+
+function countFrame(): void {
+  frames++;
+  const now = performance.now();
+  if (now - fpsT0 < 1000) return;
+  fps = (frames * 1000) / (now - fpsT0);
+  frames = 0;
+  fpsT0 = now;
+  ui.setFps(fps);
+  lowFpsSeconds = fps < LOW_FPS ? lowFpsSeconds + 1 : 0;
+  $('hint').hidden = lowFpsSeconds < 3;
+  if (DEBUG) {
+    $('debug').textContent =
+      `fps        ${fps.toFixed(1)}\nlandmarks  ${timing.lm.toFixed(1)} ms (${landmarks.delegate})\n` +
+      `prep       ${timing.prep.toFixed(2)} ms\ninference  ${timing.infer.toFixed(2)} ms (wasm)`;
+  }
+}
+
+// ---------------- sentence ----------------
+function addWord(w: string): void {
+  words.push(w);
+  ui.renderSentence(words, true);
+}
+
+function undo(): void {
+  if (!words.length) return;
+  words.pop();
+  recognizer.forgetLast();
+  ui.renderSentence(words, false);
+}
+
+function clear(): void {
+  words.length = 0;
+  recognizer.forgetLast();
+  ui.renderSentence(words, false);
+}
+
+async function copy(): Promise<void> {
+  if (!words.length) return ui.toast('Nothing to copy yet');
+  try {
+    await navigator.clipboard.writeText(words.join(' '));
+    ui.toast('Copied');
+  } catch {
+    ui.toast('Copy failed: the browser blocked clipboard access');
+  }
+}
+
+const canSpeak = 'speechSynthesis' in window;
+function speak(): void {
+  if (!canSpeak || !words.length) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(words.join(' '));
+  u.lang = 'en-US';
+  speechSynthesis.speak(u);
+}
+
+// ---------------- camera ----------------
+function setCover(state: 'idle' | 'running' | 'error', msg = ''): void {
+  const cover = $('video-cover');
+  const btn = $<HTMLButtonElement>('btn-camera');
+  cover.classList.toggle('minimal', state === 'running');
+  cover.classList.toggle('error', state === 'error');
+  btn.textContent = state === 'running' ? 'Stop camera' : 'Start camera';
+  btn.classList.toggle('primary', state !== 'running');
+  if (msg) $('video-msg').textContent = msg;
+}
+
+async function startCamera(): Promise<void> {
+  const btn = $<HTMLButtonElement>('btn-camera');
+  btn.disabled = true;
+  try {
+    try {
+      await camera.start(settings.deviceId || undefined);
+    } catch (e) {
+      if (!settings.deviceId) throw e;
+      settings.deviceId = ''; // saved camera gone: fall back to the default one
+      saveSettings(settings);
+      await camera.start();
+    }
+    recognizer.reset();
+    setCover('running');
+    await fillCameraList();
+  } catch (e) {
+    setCover('error', e instanceof CameraError ? e.message : `Could not start the camera: ${String(e)}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function stopCamera(): void {
+  camera.stop();
+  recognizer.reset();
+  ui.setHands(false);
+  ui.showIdle('Camera off');
+  ui.setFps(0);
+  drawSkeleton($('overlay') as HTMLCanvasElement, new Float32Array(147), 1, 1, false);
+  setCover('idle', 'Your video stays on this device.');
+}
+
+function toggleCamera(): void {
+  if (camera.active) stopCamera();
+  else void startCamera();
+}
+
+async function fillCameraList(): Promise<void> {
+  const select = $<HTMLSelectElement>('set-camera');
+  const cams = await Camera.list();
+  const current = camera.deviceId ?? settings.deviceId;
+  select.replaceChildren(new Option('Default camera', ''));
+  cams.forEach((c, i) => select.append(new Option(c.label || `Camera ${i + 1}`, c.deviceId)));
+  select.value = cams.some((c) => c.deviceId === current) ? current : '';
+}
+
+// ---------------- settings drawer ----------------
+function bindSettings(): void {
+  const th = $<HTMLInputElement>('set-threshold');
+  const votes = $<HTMLInputElement>('set-votes');
+  const every = $<HTMLInputElement>('set-every');
+  const skel = $<HTMLInputElement>('set-skeleton');
+  const cam = $<HTMLSelectElement>('set-camera');
+  const render = () => {
+    th.value = String(settings.threshold);
+    votes.value = String(settings.votes);
+    every.value = String(settings.predictEvery);
+    skel.checked = settings.skeleton;
+    $('out-threshold').textContent = settings.threshold.toFixed(2);
+    $('out-votes').textContent = String(settings.votes);
+    $('out-every').textContent = String(settings.predictEvery);
+    ui.setThreshold(settings.threshold);
+  };
+  const apply = () => {
+    settings.threshold = Number(th.value);
+    settings.votes = Number(votes.value);
+    settings.predictEvery = Number(every.value);
+    settings.skeleton = skel.checked;
+    recognizer.settings = { ...settings };
+    recognizer.reset();
+    saveSettings(settings);
+    render();
+  };
+  [th, votes, every, skel].forEach((el) => el.addEventListener('input', apply));
+  cam.addEventListener('change', () => {
+    settings.deviceId = cam.value;
+    saveSettings(settings);
+    if (camera.active) void startCamera();
+  });
+  $('btn-reset-settings').addEventListener('click', () => {
+    Object.assign(settings, DEFAULTS);
+    recognizer.settings = { ...settings };
+    recognizer.reset();
+    saveSettings(settings);
+    render();
+  });
+
+  const drawer = $('settings');
+  const backdrop = $('drawer-backdrop');
+  const open = $('btn-settings');
+  const setOpen = (on: boolean) => {
+    drawer.hidden = !on;
+    backdrop.hidden = !on;
+    open.setAttribute('aria-expanded', String(on));
+    if (on) th.focus();
+    else open.focus();
+  };
+  open.addEventListener('click', () => setOpen(drawer.hidden !== false));
+  $('btn-close-settings').addEventListener('click', () => setOpen(false));
+  backdrop.addEventListener('click', () => setOpen(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !drawer.hidden) setOpen(false);
+  });
+  render();
+}
+
+// ---------------- keyboard ----------------
+function bindKeys(): void {
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement;
+    if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input, select, textarea')) return;
+    if (!$('settings').hidden || currentView() !== 'recognize' || !model) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ' && !t.closest('button')) {
+      e.preventDefault();
+      toggleCamera();
+    } else if (k === 'backspace') {
+      e.preventDefault();
+      undo();
+    } else if (k === 'c') clear();
+    else if (k === 's') speak();
+  });
+}
+
+// ---------------- boot ----------------
+async function boot(): Promise<void> {
+  $('loading').hidden = false;
+  $('loading').classList.remove('error');
+  $('btn-retry').hidden = true;
+  $('loading-title').textContent = 'Loading models';
+  try {
+    await load();
+  } catch (e) {
+    console.error(e);
+    loadingError(`Model files could not be loaded (${e instanceof Error ? e.message : String(e)}). ` +
+      'Check your connection and try again.');
+    return;
+  }
+  ui = new Ui(labels);
+  ui.setModelState('ready', 'ready');
+  ui.showIdle('Camera off');
+  buildWordList(labels);
+  bindSettings();
+  bindKeys();
+  $('btn-speak').hidden = !canSpeak;
+  if (DEBUG) {
+    $('debug').hidden = false;
+    $('debug').textContent = 'debug: start the camera to see timings';
+  }
+
+  camera = new Camera($<HTMLVideoElement>('video'));
+  camera.onFrame(onFrame);
+  camera.onEnded(() => {
+    stopCamera();
+    setCover('error', 'The camera was disconnected. Reconnect it and press Start camera.');
+  });
+  $('btn-camera').addEventListener('click', toggleCamera);
+  $('btn-undo').addEventListener('click', undo);
+  $('btn-clear').addEventListener('click', clear);
+  $('btn-copy').addEventListener('click', () => void copy());
+  $('btn-speak').addEventListener('click', speak);
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+    if (!paused) {
+      recognizer.reset();
+      fpsT0 = performance.now();
+      frames = 0;
+    }
+  });
+  hideLoading();
+}
+
+window.addEventListener('hashchange', () => showView(currentView()));
+showView(currentView());
+$('btn-retry').addEventListener('click', () => void boot());
+void boot();
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register(`${BASE}sw.js`).catch((e) => console.warn('service worker', e));
+}

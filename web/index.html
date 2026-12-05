@@ -3,10 +3,149 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sign Language Recognition</title>
+    <meta name="description" content="Real-time American Sign Language word recognition that runs entirely in your browser." />
+    <title>Sign to Text: ASL recognition in the browser</title>
   </head>
   <body>
-    <div id="app"></div>
+    <header class="topbar">
+      <a class="brand" href="#/">Sign<span>→</span>Text</a>
+      <nav class="nav" aria-label="Views">
+        <a href="#/" data-view="recognize">Recognize</a>
+        <a href="#/words" data-view="words">Words</a>
+        <a href="#/about" data-view="about">About</a>
+      </nav>
+      <div class="chips" aria-label="Status">
+        <span class="chip" id="chip-fps" title="Frames processed per second">– FPS</span>
+        <span class="chip" id="chip-model" data-state="loading">Model: loading</span>
+        <span class="chip" id="chip-hands" data-state="off">Hands: no</span>
+      </div>
+      <button class="icon-btn" id="btn-settings" aria-label="Open settings" aria-controls="settings" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
+      </button>
+    </header>
+
+    <main>
+      <section id="view-recognize" class="view">
+        <div class="strip">
+          <div class="sentence" id="sentence" aria-live="polite" aria-label="Recognized sentence">
+            <span class="placeholder">Recognized words appear here.</span>
+          </div>
+          <div class="strip-actions">
+            <button id="btn-undo" title="Undo (Backspace)">Undo</button>
+            <button id="btn-clear" title="Clear (C)">Clear</button>
+            <button id="btn-copy" title="Copy">Copy</button>
+            <button id="btn-speak" title="Speak (S)">Speak</button>
+          </div>
+        </div>
+
+        <div class="stage">
+          <div class="video-wrap">
+            <div class="mirror">
+              <video id="video" playsinline muted></video>
+              <canvas id="overlay"></canvas>
+            </div>
+            <div class="video-cover" id="video-cover">
+              <p id="video-msg">Your video stays on this device.</p>
+              <button class="primary" id="btn-camera">Start camera</button>
+            </div>
+          </div>
+
+          <aside class="panel" aria-label="Recognition">
+            <div class="panel-label">Current sign</div>
+            <div class="guess" id="guess">—</div>
+            <div class="bar" aria-hidden="true">
+              <div class="bar-fill" id="bar-fill"></div>
+              <div class="bar-threshold" id="bar-threshold"></div>
+            </div>
+            <div class="conf"><span id="conf">0%</span> confidence</div>
+            <ol class="top3" id="top3" aria-label="Top 3 guesses">
+              <li><span class="w">—</span><span class="p"></span></li>
+              <li><span class="w">—</span><span class="p"></span></li>
+              <li><span class="w">—</span><span class="p"></span></li>
+            </ol>
+            <p class="hint" id="hint" hidden>Low frame rate: close other tabs or pick a lower-resolution camera.</p>
+            <p class="keys">Space start/stop · Backspace undo · C clear · S speak</p>
+          </aside>
+        </div>
+      </section>
+
+      <section id="view-words" class="view" hidden>
+        <h1>Supported words</h1>
+        <p class="lead">The model knows these 100 ASL signs (WLASL100). Signs are isolated words, not sentences.</p>
+        <input type="search" id="word-search" placeholder="Search words…" aria-label="Search words" />
+        <p class="muted" id="word-count"></p>
+        <ul class="word-list" id="word-list"></ul>
+      </section>
+
+      <section id="view-about" class="view prose" hidden>
+        <h1>About</h1>
+        <h2>How it works</h2>
+        <p>
+          MediaPipe finds your body and hand landmarks in each video frame. The last 1.6 seconds of
+          landmarks are normalized, resampled to 32 steps and passed to a small neural network
+          (Conv1D + bidirectional GRU) trained on the WLASL100 dataset. When the network is confident
+          about the same word several times in a row, the word is added to the sentence.
+        </p>
+        <h2>Privacy</h2>
+        <p>
+          Everything runs in your browser. No video frame, landmark or result is ever sent over the
+          network. The only downloads are the app and its model files, which are cached for offline use.
+        </p>
+        <h2>Limitations</h2>
+        <ul>
+          <li>100 words only, signed one at a time (no continuous signing or grammar).</li>
+          <li>No facial expressions, which carry meaning in ASL.</li>
+          <li>Trained on about 750 example videos, so accuracy varies by signer, lighting and camera angle.</li>
+          <li>American Sign Language only.</li>
+        </ul>
+        <h2>Credits</h2>
+        <p>
+          Dataset: WLASL (Li et al., “Word-level Deep Sign Language Recognition from Video”, WACV 2020).
+          Landmarks: Google MediaPipe. Inference: ONNX Runtime Web.
+        </p>
+      </section>
+    </main>
+
+    <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+    <aside class="drawer" id="settings" aria-label="Settings" hidden>
+      <div class="drawer-head">
+        <h2>Settings</h2>
+        <button class="icon-btn" id="btn-close-settings" aria-label="Close settings">✕</button>
+      </div>
+      <label class="field">
+        <span>Confidence threshold <output id="out-threshold"></output></span>
+        <input type="range" id="set-threshold" min="0.4" max="0.9" step="0.05" />
+      </label>
+      <label class="field">
+        <span>Votes needed <output id="out-votes"></output></span>
+        <input type="range" id="set-votes" min="2" max="5" step="1" />
+      </label>
+      <label class="field">
+        <span>Predict every N frames <output id="out-every"></output></span>
+        <input type="range" id="set-every" min="2" max="8" step="1" />
+      </label>
+      <label class="field check">
+        <input type="checkbox" id="set-skeleton" />
+        <span>Show skeleton</span>
+      </label>
+      <label class="field">
+        <span>Camera</span>
+        <select id="set-camera"><option value="">Default camera</option></select>
+      </label>
+      <button id="btn-reset-settings">Reset to defaults</button>
+    </aside>
+
+    <div class="loading" id="loading" role="dialog" aria-modal="true" aria-labelledby="loading-title">
+      <div class="loading-card">
+        <h2 id="loading-title">Loading models</h2>
+        <div class="progress"><div class="progress-fill" id="progress-fill"></div></div>
+        <p class="muted" id="loading-text">Starting…</p>
+        <button class="primary" id="btn-retry" hidden>Try again</button>
+      </div>
+    </div>
+
+    <pre class="debug" id="debug" hidden></pre>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

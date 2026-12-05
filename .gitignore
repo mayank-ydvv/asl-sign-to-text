@@ -19,3 +19,6 @@ web/dist/
 .env
 .DS_Store
 ml/build/
+
+# self-hosted wasm copied from node_modules (web/scripts/copy-wasm.mjs)
+web/public/mediapipe/

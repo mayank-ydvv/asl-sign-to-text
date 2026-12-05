@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { POS_DIM } from '../src/config';
-import { type Guess, NONE, Recognizer } from '../src/recognizer';
+import { NONE, Recognizer } from '../src/recognizer';
 
 const HAND = new Float32Array(POS_DIM).fill(1);
 const EMPTY = new Float32Array(POS_DIM);
@@ -8,17 +8,13 @@ const EMPTY = new Float32Array(POS_DIM);
 /** Runs frames at 30 fps; script gives the (class, p) the classifier returns per prediction. */
 function run(script: Array<[number, number]>, frames: Float32Array[], settings = {}) {
   let call = 0;
-  const classify = (_w: Float32Array, _n: number, top: Guess[]) => {
-    const [idx, p] = script[Math.min(call++, script.length - 1)];
-    top[0].idx = idx;
-    top[0].p = p;
-    return true;
-  };
-  const r = new Recognizer(classify, { threshold: 0.6, votes: 3, predictEvery: 4, windowS: 1.6, ...settings });
+  const r = new Recognizer({ threshold: 0.6, votes: 3, predictEvery: 4, windowS: 1.6, ...settings });
   const accepted: number[] = [];
   frames.forEach((f, i) => {
-    r.step(f, (i * 1000) / 30);
-    if (r.accepted !== NONE) accepted.push(r.accepted);
+    if (r.step(f, (i * 1000) / 30) !== 'classify') return;
+    const [idx, p] = script[Math.min(call++, script.length - 1)];
+    const a = r.decide({ idx, p });
+    if (a !== NONE) accepted.push(a);
   });
   return accepted;
 }
@@ -54,10 +50,25 @@ describe('Recognizer', () => {
     expect(run([[5, 0.9]], [...hands(24), ...empty(10), ...hands(40)])).toEqual([5, 5]);
   });
 
-  it('votes NONE when the window has no hands', () => {
-    let calls = 0;
-    const r = new Recognizer(() => (calls++, true));
-    for (let i = 0; i < 40; i++) r.step(EMPTY, i * 33);
-    expect(calls).toBe(0);
+  it('never asks to classify a window without hands', () => {
+    const r = new Recognizer();
+    const kinds = new Set(Array.from({ length: 40 }, (_, i) => r.step(EMPTY, i * 33)));
+    expect(kinds.has('classify')).toBe(false);
+    expect(kinds.has('nohands')).toBe(true);
+  });
+
+  it('forgetLast allows the same word again without the hands leaving', () => {
+    const r = new Recognizer();
+    const got: number[] = [];
+    for (let i = 0; i < 80; i++) {
+      if (r.step(HAND, (i * 1000) / 30) === 'classify') {
+        const a = r.decide({ idx: 5, p: 0.9 });
+        if (a !== NONE) {
+          got.push(a);
+          r.forgetLast();
+        }
+      }
+    }
+    expect(got.length).toBeGreaterThan(1);
   });
 });

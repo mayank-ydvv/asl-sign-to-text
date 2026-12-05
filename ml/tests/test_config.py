@@ -33,5 +33,6 @@ def test_contract_matches_web_config():
     for name in ["T", "N_CLASSES", "N_POINTS", "POS_DIM", "FEAT_DIM", "VOTES", "PREDICT_EVERY",
                  "MIN_WINDOW_FRAMES", "REPEAT_GAP_FRAMES"]:
         assert int(ts_value(name)) == getattr(config, name), name
+    assert ts_value("HANDEDNESS_LEFT_LABEL").strip("'\"") == config.HANDEDNESS_LEFT_LABEL
     for name in ["CLIP_MAX", "WINDOW_S", "THRESHOLD"]:
         assert float(ts_value(name)) == getattr(config, name), name

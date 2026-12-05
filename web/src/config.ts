@@ -14,6 +14,9 @@ export const MIRROR: readonly number[] = [
   7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
 ];
 
+// MediaPipe handedness label of the signer's left hand on unmirrored frames (ml/config.py finding).
+export const HANDEDNESS_LEFT_LABEL = 'Left';
+
 // Live recognizer defaults (adjustable in Settings).
 export const WINDOW_S = 1.6;
 export const THRESHOLD = 0.6;

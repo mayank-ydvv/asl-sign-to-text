@@ -1,5 +1,6 @@
 // Per-frame recognition state machine (spec 8.6): window -> classify -> threshold -> votes -> accept.
-// The classifier is injected, so this logic is testable without a model. No allocation per frame.
+// step() runs every frame; when it returns 'classify', the caller runs the (async) model on
+// window/windowFrames and passes the top guesses to decide(). No allocation per frame.
 
 import {
   MIN_WINDOW_FRAMES, POS_DIM, PREDICT_EVERY, REPEAT_GAP_FRAMES, RING_CAPACITY, THRESHOLD, VOTES,
@@ -15,9 +16,6 @@ export interface Guess {
   p: number;
 }
 
-/** Classifier: fills `top` (best first) from a raw window; false if it could not run. */
-export type Classify = (window: Float32Array, nFrames: number, top: Guess[]) => boolean;
-
 export interface RecognizerSettings {
   threshold: number;
   votes: number;
@@ -32,17 +30,15 @@ export const DEFAULT_SETTINGS: RecognizerSettings = {
   windowS: WINDOW_S,
 };
 
-export type StepKind = 'wait' | 'nohands' | 'predicted';
+export type StepKind = 'wait' | 'nohands' | 'classify';
 
 export class Recognizer {
   settings: RecognizerSettings;
-  /** Top guesses of the latest prediction (valid when step() returned 'predicted'). */
-  readonly top: Guess[] = [{ idx: NONE, p: 0 }, { idx: NONE, p: 0 }, { idx: NONE, p: 0 }];
-  /** Class accepted on the latest step, or NONE. */
-  accepted = NONE;
+  /** Raw frames of the current window (valid after step() returned 'classify'). */
+  readonly window = new Float32Array(RING_CAPACITY * POS_DIM);
+  windowFrames = 0;
 
   private readonly ring = new RingBuffer(RING_CAPACITY);
-  private readonly window = new Float32Array(RING_CAPACITY * POS_DIM);
   private readonly votes = new Int32Array(MAX_VOTES);
   private nVotes = 0;
   private frameCount = 0;
@@ -50,12 +46,11 @@ export class Recognizer {
   private lastAccepted = NONE;
   private handsLeftSinceAccept = true;
 
-  constructor(private readonly classify: Classify, settings: RecognizerSettings = DEFAULT_SETTINGS) {
+  constructor(settings: RecognizerSettings = DEFAULT_SETTINGS) {
     this.settings = { ...settings };
   }
 
   step(frame: Float32Array, timestampMs: number): StepKind {
-    this.accepted = NONE;
     this.ring.push(frame, timestampMs);
     this.frameCount++;
     if (hasHand(frame)) {
@@ -70,20 +65,24 @@ export class Recognizer {
       this.vote(NONE);
       return 'nohands';
     }
-    if (!this.classify(this.window, n, this.top)) {
-      this.vote(NONE);
-      return 'nohands';
-    }
-    const best = this.top[0];
+    this.windowFrames = n;
+    return 'classify';
+  }
+
+  /** Vote with the model's best guess; returns the accepted class, or NONE. */
+  decide(best: Guess): number {
     const v = best.p > this.settings.threshold ? best.idx : NONE;
     this.vote(v);
-    if (this.unanimous(v) && (v !== this.lastAccepted || this.handsLeftSinceAccept)) {
-      this.accepted = v;
-      this.lastAccepted = v;
-      this.handsLeftSinceAccept = false;
-      this.reset();
-    }
-    return 'predicted';
+    if (!this.unanimous(v) || (v === this.lastAccepted && !this.handsLeftSinceAccept)) return NONE;
+    this.lastAccepted = v;
+    this.handsLeftSinceAccept = false;
+    this.reset();
+    return v;
+  }
+
+  /** Forget the last accepted word (after Undo/Clear), so it can be signed again at once. */
+  forgetLast(): void {
+    this.lastAccepted = NONE;
   }
 
   /** Clear the buffer and votes (after an acceptance, or when the camera restarts). */
