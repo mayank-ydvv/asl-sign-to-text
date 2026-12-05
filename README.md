@@ -56,18 +56,21 @@ hidden 128 70.3, hidden 256 70.9. All within the noise of a 165-clip validation 
 | training epoch | 0.8 s (Apple M4, MPS) |
 | `prep()` in browser | ≤ 0.4 ms (timer resolution 0.1 ms) |
 | model inference in browser (wasm) | 2.2–2.4 ms |
-| landmark detection in browser (pose + hands, CPU delegate, M4) | 28–48 ms per frame |
+| landmark detection in browser (pose + hands, M4) | 24–47 ms per frame (GPU), 27–48 ms (CPU) |
 | first-load download (gzip) | 21.7 MB (46.9 MB uncompressed), then cached |
-| browser vs Python, first 10 test videos | same top-1 on 7/10 (see below) |
+| browser vs Python, first 10 test videos | same top-1 on 9/10 (GPU delegate), 7/10 (CPU) |
 
 Browser rows come from `python ml/make_e2e_cases.py` then `web/e2e.html` on the dev server (decodes
 each video frame by frame in Chrome and runs the app's landmarks → prep → model path); the size row
-from `npm run build && node scripts/size-report.mjs`. Of the 10 browser clips, 2 flip top-1 on
-borderline clips (browser landmarks differ from Python's by 0.05–0.16% of the frame size), and on 1
-the browser's hand detector finds no hands where Python found them in only 29 of 85 frames.
+from `npm run build && node scripts/size-report.mjs` (`e2e.html?delegate=CPU` forces the CPU path;
+one run each). On one clip the browser's hand detector finds no hands with either delegate, where
+Python found them in 29 of 85 frames. With the CPU delegate two more clips change top-1; on both,
+Python's top-1 probability is low (0.08 and 0.43, below the 0.6 threshold), and in both the browser
+picked the true label (n = 2). On the other clips the number of frames with hands differs by at most 2.
 
 Live rule replayed on the 165 val clips (`ml/simulate_live.py`, default threshold 0.6 and 3 votes):
-47.3% give the right word, 11.5% a wrong word, 41.2% nothing, so 80% of accepted words are right.
+the first accepted word is right on 47.3% of clips, wrong on 11.5%, and 41.2% give nothing, so 80%
+of first accepted words are right. Later words on the same clip are not counted.
 Lower thresholds accept more words and more mistakes; see `ml/results.md` for the full table.
 
 Live webcam FPS has not been measured yet. The CPU-delegate landmark timings above alone would
@@ -142,8 +145,9 @@ Video frames, landmarks and results never leave the browser. The only network tr
 downloading the app and its model files, which the service worker caches for later visits.
 MediaPipe's web library sends usage logs to `odml.pa.googleapis.com`; the page's
 Content-Security-Policy (`connect-src 'self'`) blocks them, so the console shows a CSP error for
-each one. Checked on the dev server's e2e page (20 log requests made without the policy, all
-blocked with it) and the production preview (11 requests, all same-origin).
+each one. The logs appear once detection runs: checked on the dev server's e2e page (20 log requests
+without the policy, all blocked with it). The production preview was only checked at load (11
+requests, all same-origin), not with the camera running.
 
 ## Limitations
 

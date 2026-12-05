@@ -46,7 +46,8 @@ Confusion matrices: `ml/reports/confusion_{test,val}.png`.
 
 Regenerate: `python ml/simulate_live.py` (shipped `slr.onnx`, each video's real fps, 0.5 s without
 hands after the sign, predict every 4 frames, 1.6 s window, first accepted word per clip).
-165 val clips; "precision" = correct / (correct + wrong).
+165 val clips; each clip counts only its first accepted word (the live app keeps going after it);
+"precision" = correct / (correct + wrong).
 
 | threshold | votes | correct | wrong | nothing | precision |
 |---|---|---|---|---|---|
@@ -57,7 +58,8 @@ hands after the sign, predict every 4 frames, 1.6 s window, first accepted word 
 | 0.8 | 3 | 33.9% | 1.8% | 64.2% | 94.9% |
 | 0.6 | 2 | 48.5% | 13.9% | 37.6% | 77.7% |
 
-With the default settings about half the clips give the right word, and 4 in 5 accepted words are
-right. Offline clip accuracy is 72.7%; the gap comes from the 1.6 s window seeing only part of a
-longer clip and from the 3-vote requirement on short clips (val clips last 1.0–3.4 s, median 2.3 s). The default
+With the default settings about half the clips give the right first word, and 4 in 5 first
+accepted words are right. Offline clip accuracy is 72.7%; the gap likely comes from the 1.6 s window seeing only part of a
+longer clip and from the 3-vote requirement on short clips (5th–95th percentile of val clip length 1.0–3.4 s at 30 fps,
+median 2.3 s; not measured against the window). The default
 (0.6, 3 votes) is unchanged; the threshold slider in Settings trades misses for wrong words.

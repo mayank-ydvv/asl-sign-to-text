@@ -1,7 +1,7 @@
 """Prepare the browser end-to-end check (web/e2e.html): copy test videos and Python's results.
 
 Writes web/e2e-data/ (git-ignored, served only by the dev server): {video_id}.mp4 and cases.json
-with each clip's label, fps, Python landmarks (F x 147) and Python's top-1 from slr.onnx.
+with each clip's label, fps, Python landmarks (F x 147) and Python's top-1 class and probability from slr.onnx.
 
 Usage: python ml/make_e2e_cases.py [--n 10] [--split test]
 """
@@ -34,13 +34,18 @@ def main() -> None:
         video = wlasl.video_path(config.VIDEO_DIR, vid)
         raw = np.load(path)
         x = F.prep(raw)
-        pred = int(sess.run(["logits"], {"x": x[None]})[0][0].argmax()) if x is not None else -1
+        pred, prob = -1, 0.0
+        if x is not None:
+            z = sess.run(["logits"], {"x": x[None]})[0][0]
+            e = np.exp(z - z.max())
+            pred, prob = int(z.argmax()), float(e.max() / e.sum())
         shutil.copyfile(video, OUT_DIR / f"{vid}.mp4")
         cases.append({
             "id": vid,
             "label": int(label),
             "fps": check_data.probe(video)[1],
             "py_pred": pred,
+            "py_p": round(prob, 4),
             "py_raw": np.round(raw.reshape(len(raw), -1), 3).tolist(),
         })
     (OUT_DIR / "cases.json").write_text(json.dumps(cases))

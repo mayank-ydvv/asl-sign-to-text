@@ -3,16 +3,19 @@
 
 import { MODEL_URLS, POS_DIM } from './config';
 import { prep } from './features';
-import { Landmarks } from './landmarks';
+import { hasHand } from './recognizer';
+import { Landmarks, type Delegate } from './landmarks';
 import { Model } from './model';
 
-interface Case { id: string; label: number; fps: number; py_pred: number; py_raw: number[][] }
+interface Case { id: string; label: number; fps: number; py_pred: number; py_p: number; py_raw: number[][] }
 interface Result {
-  id: string; label: number; py: number; web: number | 'no hands'; agree: boolean;
-  frames: number; landmarkMs: number; prepMs: number; inferMs: number; xyDiff: number;
+  id: string; label: number; py: number; pyP: number; web: number | 'no hands'; agree: boolean;
+  p: number; frames: number; handFramesWeb: number; handFramesPy: number; landmarkMs: number; prepMs: number; inferMs: number; xyDiff: number;
 }
 
 const BASE = import.meta.env.BASE_URL;
+// ?delegate=CPU to force the CPU path; default GPU like the app (falls back to CPU)
+const DELEGATE = (new URLSearchParams(location.search).get('delegate') ?? 'GPU') as Delegate;
 const out = document.getElementById('out')!;
 const video = document.getElementById('v') as HTMLVideoElement;
 const bytes = async (url: string) => new Uint8Array(await (await fetch(url)).arrayBuffer());
@@ -53,9 +56,13 @@ async function runCase(c: Case, lm: Landmarks, model: Model): Promise<Result> {
   const t0 = performance.now();
   const ok = prep(raw, n, model.input);
   const prepMs = performance.now() - t0;
-  const web = ok ? (await model.predict())[0].idx : 'no hands';
+  const best = ok ? (await model.predict())[0] : null;
+  const web = best ? best.idx : 'no hands';
+  let handFramesWeb = 0;
+  for (let i = 0; i < n; i++) if (hasHand(raw, i * POS_DIM)) handFramesWeb++;
+  const handFramesPy = c.py_raw.filter((row) => row.slice(21).some((v) => v !== 0)).length;
   return {
-    id: c.id, label: c.label, py: c.py_pred, web, agree: web === c.py_pred, frames: n,
+    id: c.id, label: c.label, py: c.py_pred, pyP: c.py_p, web, agree: web === c.py_pred, p: best ? best.p : 0, frames: n, handFramesWeb, handFramesPy,
     landmarkMs: lmMs / n, prepMs, inferMs: ok ? model.lastMs : 0,
     xyDiff: xyDiff(raw, c.py_raw, video.videoWidth, video.videoHeight),
   };
@@ -65,17 +72,19 @@ async function main(): Promise<void> {
   const cases = (await (await fetch(`${BASE}e2e-data/cases.json`)).json()) as Case[];
   const [pose, hand, slr] = await Promise.all([MODEL_URLS.pose, MODEL_URLS.hand, MODEL_URLS.slr].map(bytes));
   const results: Result[] = [];
+  let lmDelegate = '';
   for (const c of cases) {
     // fresh landmarkers per clip: VIDEO mode tracks across frames, like Python's per-clip Detector
-    const lm = await Landmarks.create(`${BASE}mediapipe`, pose, hand, 'CPU');
+    const lm = await Landmarks.create(`${BASE}mediapipe`, pose, hand, DELEGATE);
     const model = await Model.create(slr);
+    lmDelegate = lm.delegate;
     results.push(await runCase(c, lm, model));
     lm.close();
     out.textContent = results.map((r) => JSON.stringify(r)).join('\n');
   }
   const agree = results.filter((r) => r.agree).length;
   const noHands = results.filter((r) => r.web === 'no hands').length;
-  const summary = `${agree}/${results.length} agree with Python, ${noHands} decoded without hands`;
+  const summary = `${lmDelegate}: ${agree}/${results.length} agree with Python, ${noHands} decoded without hands`;
   out.textContent += `\n${summary}`;
   (window as unknown as { __res: unknown }).__res = { summary, results };
 }
