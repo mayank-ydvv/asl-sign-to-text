@@ -28,7 +28,9 @@ webcam ──► landmarks.ts (tasks-vision) ──► ring buffer (last 1.6 s)
    scaled by shoulder width, and resampled to 32 steps. Each step has 147 positions plus 147 velocities.
 3. **Model.** Linear → Conv1D (residual) → 2-layer bidirectional GRU → mean+max pooling → 100 classes
    (1.43 M parameters).
-4. **Live recognition.** Every 4th frame the last 1.6 s is classified. A word is accepted when 3
+4. **Practice mode** (`#/practice`): the app shows a random word, grades the next sign you make
+   (pass/fail plus the model's confidence for the target word) and keeps a streak.
+5. **Live recognition.** Every 4th frame the last 1.6 s is classified. A word is accepted when 3
    predictions in a row agree above 60% confidence. The same word repeats only after the hands
    leave the frame.
 
@@ -142,7 +144,7 @@ downloading the app and its model files, which the service worker caches for lat
 - Get the missing WLASL100 videos (the authors share them on request) and retrain.
 - Add face landmarks for non-manual signals.
 - Continuous recognition with a CTC model instead of isolated words.
-- Practice mode: show a word, grade the attempt.
+- Practice mode: add per-word tips and a timer.
 
 ## Credits
 

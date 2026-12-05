@@ -11,6 +11,7 @@
       <a class="brand" href="#/">Sign<span>→</span>Text</a>
       <nav class="nav" aria-label="Views">
         <a href="#/" data-view="recognize">Recognize</a>
+        <a href="#/practice" data-view="practice">Practice</a>
         <a href="#/words" data-view="words">Words</a>
         <a href="#/about" data-view="about">About</a>
       </nav>
@@ -26,7 +27,18 @@
 
     <main>
       <section id="view-recognize" class="view">
-        <div class="strip">
+        <div class="practice" id="practice" hidden>
+          <div class="practice-target">
+            <span class="panel-label">Sign this word</span>
+            <span class="target" id="practice-word">—</span>
+          </div>
+          <div class="practice-result" id="practice-result" aria-live="polite">Start the camera, then sign the word.</div>
+          <div class="practice-side">
+            <span class="streak" id="practice-streak" title="Words in a row">Streak 0 · Best 0</span>
+            <button id="btn-practice-next">Skip</button>
+          </div>
+        </div>
+        <div class="strip" id="strip">
           <div class="sentence" id="sentence" aria-live="polite" aria-label="Recognized sentence">
             <span class="placeholder">Recognized words appear here.</span>
           </div>
@@ -64,7 +76,7 @@
               <li><span class="w">—</span><span class="p"></span></li>
             </ol>
             <p class="hint" id="hint" hidden>Low frame rate: close other tabs or pick a lower-resolution camera.</p>
-            <p class="keys">Space start/stop · Backspace undo · C clear · S speak</p>
+            <p class="keys">Space start/stop · Backspace undo · C clear · S speak · N next (practice)</p>
           </aside>
         </div>
       </section>

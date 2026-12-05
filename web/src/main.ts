@@ -5,6 +5,7 @@ import { MODEL_URLS } from './config';
 import { prep } from './features';
 import { Landmarks } from './landmarks';
 import { Model } from './model';
+import { Practice } from './practice';
 import { DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
 import {
   $, buildWordList, currentView, drawSkeleton, hideLoading, loadingError, loadSettings, saveSettings,
@@ -24,6 +25,9 @@ let ui: Ui;
 let landmarks: Landmarks;
 let model: Model;
 let camera: Camera;
+let practice: Practice;
+let practiceTimer = 0;
+const inPractice = () => currentView() === 'practice';
 
 // ---------------- model download with progress ----------------
 async function fetchAll(urls: string[]): Promise<Uint8Array[]> {
@@ -104,8 +108,11 @@ async function classify(): Promise<void> {
     const top = await model.predict();
     timing.infer = ema(timing.infer, model.lastMs);
     ui.showPrediction(top, settings.threshold);
+    if (inPractice()) practice.observe(model.probs);
     const accepted = recognizer.decide(top[0]);
-    if (accepted !== NONE) addWord(labels[accepted]);
+    if (accepted === NONE) return;
+    if (inPractice()) gradePractice(accepted);
+    else addWord(labels[accepted]);
   } catch (e) {
     console.error(e);
     ui.setModelState('error', 'error');
@@ -169,6 +176,36 @@ function speak(): void {
   speechSynthesis.speak(u);
 }
 
+// ---------------- practice ----------------
+function renderPractice(msg: string, cls = ''): void {
+  $('practice-word').textContent = labels[practice.target] ?? '—';
+  const r = $('practice-result');
+  r.textContent = msg;
+  r.className = `practice-result ${cls}`;
+  $('practice-streak').textContent = `Streak ${practice.streak} · Best ${practice.bestStreak}`;
+}
+
+function nextPracticeWord(skip = false): void {
+  clearTimeout(practiceTimer);
+  if (skip) practice.skip();
+  else practice.next();
+  recognizer.reset();
+  recognizer.forgetLast();
+  renderPractice(camera?.active ? 'Sign the word when ready.' : 'Start the camera, then sign the word.');
+}
+
+function gradePractice(accepted: number): void {
+  const a = practice.grade(accepted);
+  const conf = `${Math.round(a.targetP * 100)}% confidence for “${labels[practice.target]}”`;
+  if (a.pass) {
+    renderPractice(`✓ Correct! ${conf}`, 'pass');
+    practiceTimer = window.setTimeout(() => nextPracticeWord(), 1500);
+  } else {
+    renderPractice(`✗ That looked like “${labels[accepted]}”. Best ${conf}. Try again.`, 'fail');
+    recognizer.forgetLast();
+  }
+}
+
 // ---------------- camera ----------------
 function setCover(state: 'idle' | 'running' | 'error', msg = ''): void {
   const cover = $('video-cover');
@@ -194,6 +231,7 @@ async function startCamera(): Promise<void> {
     }
     recognizer.reset();
     setCover('running');
+    if (inPractice()) renderPractice('Sign the word when ready.');
     await fillCameraList();
   } catch (e) {
     setCover('error', e instanceof CameraError ? e.message : `Could not start the camera: ${String(e)}`);
@@ -291,12 +329,15 @@ function bindKeys(): void {
   document.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement;
     if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input, select, textarea')) return;
-    if (!$('settings').hidden || currentView() !== 'recognize' || !model) return;
+    const camView = currentView() === 'recognize' || inPractice();
+    if (!$('settings').hidden || !camView || !model) return;
     const k = e.key.toLowerCase();
     if (k === ' ' && !t.closest('button')) {
       e.preventDefault();
       toggleCamera();
-    } else if (k === 'backspace') {
+    } else if (k === 'n' && inPractice()) {
+      nextPracticeWord(true);
+    } else if (k === 'backspace' && !inPractice()) {
       e.preventDefault();
       undo();
     } else if (k === 'c') clear();
@@ -341,6 +382,13 @@ async function boot(): Promise<void> {
   $('btn-clear').addEventListener('click', clear);
   $('btn-copy').addEventListener('click', () => void copy());
   $('btn-speak').addEventListener('click', speak);
+  practice = new Practice(labels.length);
+  practice.next();
+  renderPractice('Start the camera, then sign the word.');
+  $('btn-practice-next').addEventListener('click', () => nextPracticeWord(true));
+  window.addEventListener('hashchange', () => {
+    if (inPractice()) nextPracticeWord();
+  });
   document.addEventListener('visibilitychange', () => {
     paused = document.hidden;
     if (!paused) {

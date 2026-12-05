@@ -186,7 +186,7 @@ export function hideLoading(): void {
 }
 
 // ---------------- views ----------------
-const VIEWS = ['recognize', 'words', 'about'] as const;
+const VIEWS = ['recognize', 'practice', 'words', 'about'] as const;
 export type View = (typeof VIEWS)[number];
 
 export function currentView(): View {
@@ -195,7 +195,12 @@ export function currentView(): View {
 }
 
 export function showView(view: View): void {
-  for (const v of VIEWS) $(`view-${v}`).hidden = v !== view;
+  const camView = view === 'recognize' || view === 'practice';
+  $('view-recognize').hidden = !camView;
+  $('view-words').hidden = view !== 'words';
+  $('view-about').hidden = view !== 'about';
+  $('practice').hidden = view !== 'practice';
+  $('strip').hidden = view === 'practice';
   document.querySelectorAll<HTMLAnchorElement>('.nav a').forEach((a) => {
     if (a.dataset.view === view) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
