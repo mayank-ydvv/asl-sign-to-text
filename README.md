@@ -60,6 +60,10 @@ hidden 128 70.3, hidden 256 70.9. All within the noise of a 165-clip validation 
 | first-load download (gzip) | 21.6 MB (46.9 MB uncompressed), then cached |
 | browser vs Python, 9 test videos | same top-1 prediction on 9/9 |
 
+Live rule replayed on the 165 val clips (`ml/simulate_live.py`, default threshold 0.6 and 3 votes):
+47.3% give the right word, 11.5% a wrong word, 41.2% nothing, so 80% of accepted words are right.
+Lower thresholds accept more words and more mistakes; see `ml/results.md` for the full table.
+
 Live webcam FPS has not been measured yet; the landmark timings above put it at about 25–45 FPS
 on an M4.
 

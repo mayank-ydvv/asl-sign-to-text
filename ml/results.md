@@ -41,3 +41,23 @@ Most-confused pairs (main, `python ml/evaluate.py --split val`): cow -> computer
 pair occurs once (finish -> computer, what -> now, deaf -> cousin, full -> can, computer -> work,
 yes -> short, fish -> how, before -> paper, africa -> orange). On test every confusion occurs once.
 Confusion matrices: `ml/reports/confusion_{test,val}.png`.
+
+## Live decision rule replayed on val clips
+
+Regenerate: `python ml/simulate_live.py` (shipped `slr.onnx`, each video's real fps, 0.5 s without
+hands after the sign, predict every 4 frames, 1.6 s window, first accepted word per clip).
+165 val clips; "precision" = correct / (correct + wrong).
+
+| threshold | votes | correct | wrong | nothing | precision |
+|---|---|---|---|---|---|
+| 0.4 | 3 | 57.6% | 22.4% | 20.0% | 72.0% |
+| 0.5 | 3 | 52.1% | 17.0% | 30.9% | 75.4% |
+| **0.6** (default) | 3 | **47.3%** | **11.5%** | **41.2%** | **80.4%** |
+| 0.7 | 3 | 44.2% | 7.3% | 48.5% | 85.9% |
+| 0.8 | 3 | 33.9% | 1.8% | 64.2% | 94.9% |
+| 0.6 | 2 | 48.5% | 13.9% | 37.6% | 77.7% |
+
+With the default settings about half the clips give the right word, and 4 in 5 accepted words are
+right. Offline clip accuracy is 72.7%; the gap comes from the 1.6 s window seeing only part of a
+longer clip and from the 3-vote requirement on short clips (WLASL clips are 1–3 s). The default
+(0.6, 3 votes) is unchanged; the threshold slider in Settings trades misses for wrong words.
