@@ -54,18 +54,24 @@ hidden 128 70.3, hidden 256 70.9. All within the noise of a 165-clip validation 
 | model file (`slr.onnx`, fp16 weights) | 2.87 MB (fp32: 5.72 MB, same accuracy) |
 | landmark extraction, 65,896 frames | 289 s on a 10-core Apple M4 |
 | training epoch | 0.8 s (Apple M4, MPS) |
-| `prep()` in browser | 0.1–0.4 ms |
-| model inference in browser (wasm) | 2–4 ms |
-| landmark detection in browser (pose + hands, M4) | 22–40 ms per frame |
-| first-load download (gzip) | 21.6 MB (46.9 MB uncompressed), then cached |
-| browser vs Python, 9 test videos | same top-1 prediction on 9/9 |
+| `prep()` in browser | ≤ 0.4 ms (timer resolution 0.1 ms) |
+| model inference in browser (wasm) | 2.2–2.4 ms |
+| landmark detection in browser (pose + hands, CPU delegate, M4) | 28–48 ms per frame |
+| first-load download (gzip) | 21.7 MB (46.9 MB uncompressed), then cached |
+| browser vs Python, first 10 test videos | same top-1 on 7/10 (see below) |
+
+Browser rows come from `python ml/make_e2e_cases.py` then `web/e2e.html` on the dev server (decodes
+each video frame by frame in Chrome and runs the app's landmarks → prep → model path); the size row
+from `npm run build && node scripts/size-report.mjs`. Of the 10 browser clips, 2 flip top-1 on
+borderline clips (browser landmarks differ from Python's by 0.05–0.16% of the frame size), and on 1
+the browser's hand detector finds no hands where Python found them in only 29 of 85 frames.
 
 Live rule replayed on the 165 val clips (`ml/simulate_live.py`, default threshold 0.6 and 3 votes):
 47.3% give the right word, 11.5% a wrong word, 41.2% nothing, so 80% of accepted words are right.
 Lower thresholds accept more words and more mistakes; see `ml/results.md` for the full table.
 
-Live webcam FPS has not been measured yet; the landmark timings above put it at about 25–45 FPS
-on an M4.
+Live webcam FPS has not been measured yet. The CPU-delegate landmark timings above alone would
+allow about 20–35 FPS on an M4; the app tries the GPU delegate first.
 
 ## Reproduce
 

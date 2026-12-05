@@ -22,3 +22,6 @@ ml/build/
 
 # self-hosted wasm copied from node_modules (web/scripts/copy-wasm.mjs)
 web/public/mediapipe/
+
+# browser e2e clips (ml/make_e2e_cases.py)
+web/e2e-data/

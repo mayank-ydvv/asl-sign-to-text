@@ -1,0 +1,86 @@
+// Dev-only end-to-end check (e2e.html): decode test videos frame by frame in the browser, run the
+// same landmarks -> prep -> model path as the app, and compare with Python (ml/make_e2e_cases.py).
+
+import { MODEL_URLS, POS_DIM } from './config';
+import { prep } from './features';
+import { Landmarks } from './landmarks';
+import { Model } from './model';
+
+interface Case { id: string; label: number; fps: number; py_pred: number; py_raw: number[][] }
+interface Result {
+  id: string; label: number; py: number; web: number | 'no hands'; agree: boolean;
+  frames: number; landmarkMs: number; prepMs: number; inferMs: number; xyDiff: number;
+}
+
+const BASE = import.meta.env.BASE_URL;
+const out = document.getElementById('out')!;
+const video = document.getElementById('v') as HTMLVideoElement;
+const bytes = async (url: string) => new Uint8Array(await (await fetch(url)).arrayBuffer());
+
+function seek(t: number): Promise<void> {
+  return new Promise((resolve) => {
+    video.addEventListener('seeked', () => resolve(), { once: true });
+    video.currentTime = t;
+  });
+}
+
+/** Mean |dx|, |dy| over points both sides found, as a fraction of the frame size. */
+function xyDiff(web: Float32Array, py: number[][], w: number, h: number): number {
+  let sum = 0, n = 0;
+  py.forEach((row, f) => {
+    for (let k = 0; k < POS_DIM; k += 3) {
+      const o = f * POS_DIM + k;
+      if (row[k] === 0 || web[o] === 0) continue;
+      sum += Math.abs(web[o] - row[k]) / w + Math.abs(web[o + 1] - row[k + 1]) / h;
+      n += 2;
+    }
+  });
+  return n ? sum / n : NaN;
+}
+
+async function runCase(c: Case, lm: Landmarks, model: Model): Promise<Result> {
+  video.src = `${BASE}e2e-data/${c.id}.mp4`;
+  await new Promise((r) => video.addEventListener('loadeddata', r, { once: true }));
+  const n = c.py_raw.length;
+  const raw = new Float32Array(n * POS_DIM);
+  let lmMs = 0;
+  for (let i = 0; i < n; i++) {
+    await seek((i + 0.5) / c.fps);
+    const t0 = performance.now();
+    raw.set(lm.detect(video, (i * 1000) / c.fps), i * POS_DIM);
+    lmMs += performance.now() - t0;
+  }
+  const t0 = performance.now();
+  const ok = prep(raw, n, model.input);
+  const prepMs = performance.now() - t0;
+  const web = ok ? (await model.predict())[0].idx : 'no hands';
+  return {
+    id: c.id, label: c.label, py: c.py_pred, web, agree: web === c.py_pred, frames: n,
+    landmarkMs: lmMs / n, prepMs, inferMs: ok ? model.lastMs : 0,
+    xyDiff: xyDiff(raw, c.py_raw, video.videoWidth, video.videoHeight),
+  };
+}
+
+async function main(): Promise<void> {
+  const cases = (await (await fetch(`${BASE}e2e-data/cases.json`)).json()) as Case[];
+  const [pose, hand, slr] = await Promise.all([MODEL_URLS.pose, MODEL_URLS.hand, MODEL_URLS.slr].map(bytes));
+  const results: Result[] = [];
+  for (const c of cases) {
+    // fresh landmarkers per clip: VIDEO mode tracks across frames, like Python's per-clip Detector
+    const lm = await Landmarks.create(`${BASE}mediapipe`, pose, hand, 'CPU');
+    const model = await Model.create(slr);
+    results.push(await runCase(c, lm, model));
+    lm.close();
+    out.textContent = results.map((r) => JSON.stringify(r)).join('\n');
+  }
+  const agree = results.filter((r) => r.agree).length;
+  const noHands = results.filter((r) => r.web === 'no hands').length;
+  const summary = `${agree}/${results.length} agree with Python, ${noHands} decoded without hands`;
+  out.textContent += `\n${summary}`;
+  (window as unknown as { __res: unknown }).__res = { summary, results };
+}
+
+main().catch((e) => {
+  out.textContent = `failed: ${e}`;
+  (window as unknown as { __res: unknown }).__res = { error: String(e) };
+});

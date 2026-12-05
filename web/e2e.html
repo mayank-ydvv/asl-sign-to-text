@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>SLR end-to-end check (dev only)</title>
+  </head>
+  <body>
+    <p>Dev-only check: run <code>python ml/make_e2e_cases.py</code>, then open this page from
+      <code>npm run dev</code>. Results also go to <code>window.__res</code>.</p>
+    <video id="v" muted playsinline width="320"></video>
+    <pre id="out">running…</pre>
+    <script type="module" src="/src/e2e.ts"></script>
+  </body>
+</html>

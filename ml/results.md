@@ -59,5 +59,5 @@ hands after the sign, predict every 4 frames, 1.6 s window, first accepted word 
 
 With the default settings about half the clips give the right word, and 4 in 5 accepted words are
 right. Offline clip accuracy is 72.7%; the gap comes from the 1.6 s window seeing only part of a
-longer clip and from the 3-vote requirement on short clips (WLASL clips are 1–3 s). The default
+longer clip and from the 3-vote requirement on short clips (val clips last 1.0–3.4 s, median 2.3 s). The default
 (0.6, 3 votes) is unchanged; the threshold slider in Settings trades misses for wrong words.

@@ -11,6 +11,7 @@ phases from the original spec; README has results and the full reproduce steps.
 - Setup: `uv venv --python 3.11 .venv && uv pip install -r ml/requirements.txt`; `cd web && npm install`
 - Tests: `.venv/bin/pytest ml/tests -q`; `cd web && npm test`
 - Pipeline: `ml/check_data.py` → `ml/extract.py` → `ml/train.py` → `ml/evaluate.py` → `ml/export_onnx.py`
+- Checks: `ml/simulate_live.py` (live rule on val); `ml/make_e2e_cases.py` + `web/e2e.html` (browser vs Python); `node web/scripts/size-report.mjs`
 - Web: `cd web && npm run dev | npm run build` (pre-hooks copy MediaPipe wasm into public/mediapipe/)
 
 ## Layout
