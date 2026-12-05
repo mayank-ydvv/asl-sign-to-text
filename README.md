@@ -33,6 +33,9 @@ webcam ──► landmarks.ts (tasks-vision) ──► ring buffer (last 1.6 s)
 5. **Live recognition.** Every 4th frame the last 1.6 s is classified. A word is accepted when 3
    predictions in a row agree above 60% confidence. The same word repeats only after the hands
    leave the frame.
+6. **Video files.** Instead of the webcam you can open (or drop) a video of someone signing. It plays
+   once in real time through the same pipeline, shown unmirrored, and the last sign is decided
+   when the video ends.
 
 Python and TypeScript preprocessing are tested to match within 1e-4 on 22 recorded clips.
 

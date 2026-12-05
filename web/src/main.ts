@@ -467,6 +467,7 @@ async function boot(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     paused = document.hidden;
     if (!paused) {
+      camera.resumeFile();
       generation++;
       recognizer.reset();
       fpsT0 = performance.now();

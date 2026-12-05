@@ -70,10 +70,19 @@ export class Camera {
       await this.video.play();
     } catch (e) {
       this.stop();
-      throw new CameraError(`This video could not be played (${e instanceof Error ? e.message : String(e)}). ` +
-        'Try an MP4 (H.264) or WebM file.');
+      const unsupported = e instanceof DOMException && e.name === 'NotSupportedError';
+      throw new CameraError(unsupported
+        ? 'This browser cannot play that video format. Try an MP4 (H.264) or WebM file.'
+        : `The video could not be played (${e instanceof Error ? e.message : String(e)}).`);
     }
     this.begin('file');
+  }
+
+  /** Resume a video file that the browser paused (it pauses muted video in background tabs). */
+  resumeFile(): void {
+    if (this.kind === 'file' && this.running && this.video.paused && !this.video.ended) {
+      this.video.play().catch(() => undefined);
+    }
   }
 
   async start(deviceId?: string): Promise<void> {

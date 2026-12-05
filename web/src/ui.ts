@@ -17,13 +17,31 @@ export interface Settings extends RecognizerSettings {
 
 const KEY = 'slr-settings-v1';
 
+/** Allowed range of each numeric setting (same as the sliders in index.html). */
+const RANGES: Record<'threshold' | 'votes' | 'predictEvery' | 'windowS', [number, number]> = {
+  threshold: [0.4, 0.9],
+  votes: [2, 5],
+  predictEvery: [2, 8],
+  windowS: [0.5, 3],
+};
+
+/** Saved settings over the defaults; a value of the wrong type or out of range keeps the default. */
 export function loadSettings(defaults: Settings): Settings {
+  let saved: Record<string, unknown> = {};
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
-    return { ...defaults, ...saved };
+    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    if (parsed && typeof parsed === 'object') saved = parsed as Record<string, unknown>;
   } catch {
-    return { ...defaults };
+    // storage blocked or corrupt: defaults
   }
+  const out = { ...defaults };
+  for (const [k, [lo, hi]] of Object.entries(RANGES) as [keyof typeof RANGES, [number, number]][]) {
+    const v = saved[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi) out[k] = v;
+  }
+  if (typeof saved.skeleton === 'boolean') out.skeleton = saved.skeleton;
+  if (typeof saved.deviceId === 'string') out.deviceId = saved.deviceId;
+  return out;
 }
 
 export function saveSettings(s: Settings): void {
@@ -225,7 +243,9 @@ export function buildWordList(labels: string[]): void {
       it.li.hidden = !show;
       if (show) n++;
     }
-    count.textContent = s ? `${n} of ${labels.length} words` : `${labels.length} words`;
+    count.textContent = !s ? `${labels.length} words`
+      : n ? `${n} of ${labels.length} words`
+      : `No supported word contains “${q.trim()}”.`;
   };
   $<HTMLInputElement>('word-search').addEventListener('input', (e) => filter((e.target as HTMLInputElement).value));
   filter('');
