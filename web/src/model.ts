@@ -1,6 +1,6 @@
 // onnxruntime-web session for slr.onnx: one reused input tensor, softmax and top-3 in TS.
-// Uses the wasm backend only: the model is a 1.4M-parameter GRU (WebGPU has no GRU kernel and
-// would add ~3 MB gzipped of runtime), and wasm inference takes a few milliseconds.
+// Uses the wasm backend only: inference on this 1.4M-parameter model takes 2-4 ms with wasm, and
+// the WebGPU build of the runtime would add ~3 MB (gzipped) to the first load.
 
 import * as ort from 'onnxruntime-web/wasm';
 import { FEAT_DIM, N_CLASSES, T } from './config';
@@ -50,9 +50,9 @@ export function softmax(logits: ArrayLike<number>, out: Float32Array): void {
 }
 
 export function top3(p: Float32Array, out: Guess[]): void {
-  for (const g of out) {
-    g.idx = -1;
-    g.p = -1;
+  for (let k = 0; k < out.length; k++) {
+    out[k].idx = -1;
+    out[k].p = -1;
   }
   for (let i = 0; i < p.length; i++) {
     const v = p[i];

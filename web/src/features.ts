@@ -7,6 +7,8 @@ import { CLIP_MAX, FEAT_DIM, N_POINTS, POS_DIM, T } from './config';
 const HAND_START = 7 * 3; // first hand value in a 147-value frame
 let norm = new Float32Array(96 * POS_DIM); // normalized, trimmed clip
 const idx = new Int32Array(T);
+/** [first, last] hand frame found by the latest trimRange() call. */
+export const range = new Int32Array(2);
 
 function ensure(frames: number): void {
   if (norm.length < frames * POS_DIM) norm = new Float32Array(frames * POS_DIM);
@@ -22,8 +24,8 @@ function pointPresent(raw: Float32Array, o: number): boolean {
   return raw[o] !== 0 || raw[o + 1] !== 0 || raw[o + 2] !== 0;
 }
 
-/** [first, last] frame with any hand point, or null if none (ml: trim). */
-export function trimRange(raw: Float32Array, nFrames: number): [number, number] | null {
+/** Find the first and last frame with any hand point into `range` (ml: trim). False if none. */
+export function trimRange(raw: Float32Array, nFrames: number): boolean {
   let first = -1;
   let last = -1;
   for (let f = 0; f < nFrames; f++) {
@@ -32,7 +34,13 @@ export function trimRange(raw: Float32Array, nFrames: number): [number, number] 
       last = f;
     }
   }
-  return first < 0 ? null : [first, last];
+  range[0] = first;
+  range[1] = last;
+  return first >= 0;
+}
+
+function clip(v: number): number {
+  return v > CLIP_MAX ? CLIP_MAX : v < -CLIP_MAX ? -CLIP_MAX : v;
 }
 
 /** Normalize frames [from, to] of raw into out (starting at frame 0). ml: normalize. */
@@ -71,7 +79,6 @@ export function normalize(raw: Float32Array, from: number, to: number, out: Floa
     cy /= n;
     w = Math.max(maxX - minX, maxY - minY) / 3 + 1e-6;
   }
-  const clip = (v: number) => (v > CLIP_MAX ? CLIP_MAX : v < -CLIP_MAX ? -CLIP_MAX : v);
   for (let f = from; f <= to; f++) {
     const src = f * POS_DIM, dst = (f - from) * POS_DIM;
     for (let p = 0; p < N_POINTS; p++) {
@@ -115,8 +122,7 @@ export function feats(clip: Float32Array, nFrames: number, out: Float32Array): v
 
 /** Raw window (nFrames * 147) -> model input (T * 294) in out. False if no frame has a hand. */
 export function prep(raw: Float32Array, nFrames: number, out: Float32Array): boolean {
-  const range = trimRange(raw, nFrames);
-  if (!range) return false;
+  if (!trimRange(raw, nFrames)) return false;
   const n = range[1] - range[0] + 1;
   ensure(n);
   normalize(raw, range[0], range[1], norm);

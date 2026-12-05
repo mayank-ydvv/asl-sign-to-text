@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FEAT_DIM, POS_DIM, T } from '../src/config';
-import { prep, resampleIdx, trimRange } from '../src/features';
+import { prep, range, resampleIdx, trimRange } from '../src/features';
 
 describe('features (unit)', () => {
   it('resampleIdx rounds half to even', () => {
@@ -19,8 +19,9 @@ describe('features (unit)', () => {
     const raw = new Float32Array(5 * POS_DIM);
     raw[1 * POS_DIM + 30] = 1;
     raw[3 * POS_DIM + 100] = 1;
-    expect(trimRange(raw, 5)).toEqual([1, 3]);
-    expect(trimRange(new Float32Array(2 * POS_DIM), 2)).toBeNull();
+    expect(trimRange(raw, 5)).toBe(true);
+    expect([...range]).toEqual([1, 3]);
+    expect(trimRange(new Float32Array(2 * POS_DIM), 2)).toBe(false);
   });
 
   it('prep returns false without hands and fills T*294 otherwise', () => {
