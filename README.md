@@ -3,7 +3,7 @@
 Sign an American Sign Language word in front of your webcam and see it appear as text, live,
 with no server: landmark detection and the sign classifier both run on your device.
 
-**Live demo:** https://mayank-ydvv.github.io/asl-sign-to-text/ (desktop Chrome, Edge or Safari with a webcam)
+**Live demo:** https://mayank-ydvv.github.io/asl-sign-to-text/ (needs a webcam; tested in Chrome only)
 
 ![Demo GIF placeholder: record a short clip of signing three words](docs/demo.gif)
 
