@@ -12,6 +12,7 @@ phases from the original spec; README has results and the full reproduce steps.
 - Tests: `.venv/bin/pytest ml/tests -q`; `cd web && npm test`
 - Pipeline: `ml/check_data.py` → `ml/extract.py` → `ml/train.py` → `ml/evaluate.py` → `ml/export_onnx.py`
 - Checks: `ml/simulate_live.py` (live rule on val); `ml/make_e2e_cases.py` + `web/e2e.html` (browser vs Python); `node web/scripts/size-report.mjs`
+- Replay: `e2e.html?live=<dir>` runs clips in `web/e2e-data/<dir>/` through the live rule frame by frame (results in `window.__live`); `web/scripts/video-files-console.js` drives the real file input in real time
 - Web: `cd web && npm run dev | npm run build` (pre-hooks copy MediaPipe wasm into public/mediapipe/)
 
 ## Layout
@@ -24,6 +25,8 @@ phases from the original spec; README has results and the full reproduce steps.
 - Python/TS preprocessing must match within 1e-4: regenerate `web/tests/fixtures/parity.json`
   with export_onnx.py after any change to features or the model.
 - `resample` uses exact integer round-half-to-even in both languages.
+- Sources (camera.ts): webcam or a video file; `stop()` must cancel the pending frame callback. A new source calls `recognizer.restart()`; main.ts drops stale async results via `generation`.
+- Vite dev reloads on any `web/` edit, which kills long browser runs: test against `npm run preview`. Chrome pauses muted video in background tabs.
 - Feed unmirrored frames to MediaPipe; only the display is mirrored (CSS). Coords: x*W, y*H, z*W.
 - MediaPipe handedness "Left" = signer's left on unmirrored frames (measured, 91%).
 - index.html CSP `connect-src 'self'` blocks MediaPipe's telemetry POSTs; any new host must be added there.

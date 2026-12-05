@@ -105,6 +105,15 @@ export class Recognizer {
     this.lastAccepted = NONE;
   }
 
+  /** Forget everything, for a new video source: buffer, votes and the last accepted word. */
+  restart(): void {
+    this.reset();
+    this.frameCount = 0;
+    this.noHandStreak = 0;
+    this.lastAccepted = NONE;
+    this.handsLeftSinceAccept = true;
+  }
+
   /** Clear the buffer and votes (after an acceptance, or when the camera restarts). */
   reset(): void {
     this.ring.clear();

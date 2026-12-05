@@ -242,7 +242,7 @@ function setCover(state: 'idle' | 'running' | 'error', msg = ''): void {
 
 function sourceStarted(): void {
   generation++;
-  recognizer.reset();
+  recognizer.restart(); // a new video must not inherit the previous one's last word
   setCover('running');
   if (inPractice()) renderPractice('Sign the word when ready.');
 }
@@ -426,7 +426,9 @@ async function boot(): Promise<void> {
     setCover('error', 'The camera was disconnected. Reconnect it and press Start camera.');
   });
   camera.onFileEnded(async () => {
+    const gen = generation;
     await finishFile();
+    if (gen !== generation) return; // another source was started meanwhile
     stopCamera('Video finished');
     setCover('idle', 'The video has finished. Open another one or start the camera.');
   });

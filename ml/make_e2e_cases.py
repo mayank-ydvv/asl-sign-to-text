@@ -43,7 +43,7 @@ def main() -> None:
         cases.append({
             "id": vid,
             "label": int(label),
-            "fps": check_data.probe(video)[1],
+            "fps": (check_data.probe(video) or (0, 25.0))[1],
             "py_pred": pred,
             "py_p": round(prob, 4),
             "py_raw": np.round(raw.reshape(len(raw), -1), 3).tolist(),

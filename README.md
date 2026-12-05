@@ -71,10 +71,10 @@ Python found them in 29 of 85 frames. With the CPU delegate two more clips chang
 Python's top-1 probability is low (0.08 and 0.43, below the 0.6 threshold), and in both the browser
 picked the true label (n = 2). On the other clips the number of frames with hands differs by at most 2.
 
-On 38 single-sign ASL lesson clips from YouTube (other signers, cameras and lighting than WLASL),
-replayed through the browser app, the right word was added for 27 (71%) and 71% of all added words
-were right. On sentences and multi-sign clips it does much worse (2 of 12): it has no "not a sign"
-class, so talking and gesturing between signs produce extra words. Details in `ml/results.md`.
+On 50 short YouTube ASL clips for 27 of the words, replayed through the browser app, the right word
+was added for 29 (58%; 26 of the 38 clips whose title names a single sign). Half of the distinct
+words it added were right: it has no "not a sign" class, so talking and gesturing between signs
+produce extra words. Method and caveats in `ml/results.md`.
 
 Live rule replayed on the 165 val clips (`ml/simulate_live.py`, default threshold 0.6 and 3 votes):
 the first accepted word is right on 47.3% of clips, wrong on 11.5%, and 41.2% give nothing, so 80%

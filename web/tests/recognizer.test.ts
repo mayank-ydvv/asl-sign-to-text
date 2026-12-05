@@ -101,4 +101,17 @@ describe('Recognizer', () => {
     expect(r.decideFinal({ idx: 5, p: 0.9 })).toBe(NONE);
     expect(r.decideFinal({ idx: 6, p: 0.9 })).toBe(6);
   });
+
+  it('restart: the same word can be accepted again from a new source', () => {
+    const r = new Recognizer({ threshold: 0.6, votes: 3, predictEvery: 4, windowS: 1.6 });
+    const play = () => {
+      hands(18).forEach((f, i) => r.step(f, (i * 1000) / 30));
+      return r.finish() === 'classify' ? r.decideFinal({ idx: 3, p: 0.9 }) : NONE;
+    };
+    expect(play()).toBe(3);
+    r.reset();
+    expect(play()).toBe(NONE); // same source continuing: no repeat of the last word
+    r.restart();
+    expect(play()).toBe(3); // new source: accepted again
+  });
 });

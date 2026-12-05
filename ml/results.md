@@ -66,17 +66,24 @@ median 2.3 s; not measured against the window). The default
 
 ## YouTube clips through the browser app (2026-12-06)
 
-50 short public YouTube ASL clips for 27 of the 100 words (2 per word where found; none of them
-in WLASL's URL list), downloaded for this test only and deleted afterwards. Each clip was replayed
-through the app's own modules in Chrome (`web/e2e.html?live=<dir>`: landmarks → recognizer →
-features → model, 25 frames per second, final decision when the clip ends). 9 clips were also
-played in real time through the "Open a video file" button: same outcome, 23–30 FPS on an M4.
+Setup: 50 short public YouTube ASL clips for 27 hand-picked words of the 100, found by search
+("<word> in ASL sign language", title must contain the word, at most 60 s, 2 per word where found;
+YouTube IDs in WLASL's URL list skipped). The label is the searched word, matched on the title; the
+footage was not checked by hand. Downloaded for this test only and deleted afterwards.
 
-| clips | target word added | words added that were right |
+Method: each clip was replayed through the app's own modules (`web/e2e.html?live=<dir>`:
+landmarks → recognizer → features → model at 25 frames per second, final decision when the clip
+ends) in the Claude desktop app's built-in browser (Chromium); Chrome discarded the long-running
+background tab. 9 clips were also played in real time in Chrome through the "Open a video file"
+button: same hit/miss on all 9 (the word lists differ on 3), at 23–30 FPS on an M4.
+
+| clips | right word added | distinct words added that were right |
 |---|---|---|
-| 38 single-sign lessons (one signer, one word, often repeated) | 27 (71%) | 41 of 58 (71%) |
-| 12 sentences, multi-sign lessons, animated avatar | 2 (17%) | 2 of 20 (10%) |
+| all 50 | 29 (58%) | 29 of 58 (50%) |
+| 42 without Start ASL (a WLASL source, so possibly seen in training) | 23 (55%) | 23 of 48 (48%) |
+| 38 with a single-sign title | 26 (68%) | 26 of 44 (59%) |
+| 12 with a phrase, sentence or several signs in the title | 3 (25%) | 3 of 14 (21%) |
 
-Failure modes seen: words added while the person talks or gestures between signs (e.g. "white" four
-times during "happy birthday"); "dog" is a frequent wrong guess (5 clips); 6 single-sign clips gave
-no word (sign too short or confidence below 0.6).
+The single/multi split was made after seeing the results, from the titles alone. Failure modes:
+words added while the person talks or gestures between signs (e.g. "white" four times during
+"happy birthday"); "dog" is a frequent wrong guess (5 clips); 9 clips gave no word at all.
