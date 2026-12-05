@@ -23,7 +23,9 @@ def test_augment_keeps_missing_points_zero_and_bounds():
     s = F.normalize(s)
     for _ in range(20):
         a = train.augment(s, rng, mirror_p=0.0)
-        assert 32 <= len(a) <= 40 and a.dtype == np.float32
+        lo = round(round(40 * config.AUG_CROP[0]) * config.AUG_SPEED[0])
+        hi = round(40 * config.AUG_SPEED[1])
+        assert lo <= len(a) <= hi and a.dtype == np.float32  # crop, then frame-rate change
         assert np.all(a[:, 28:] == 0)
         assert np.abs(a).max() <= config.CLIP_MAX
     mirrored = train.augment(s, rng, mirror_p=1.0)

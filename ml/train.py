@@ -1,7 +1,11 @@
 """Train the classifier with augmentation, keep the best-val checkpoint, test once, log to results.md.
 
+The model has one output per word plus "not a sign" (index K for K classes), trained on negatives
+cut from the same split's clips (negatives.py); --no-none trains the words only.
+
 Usage: python ml/train.py [--epochs N] [--hidden H] [--seed S] [--no-aug] [--no-mirror]
-                          [--no-velocity] [--classes K] [--tag NAME] [--out PATH]
+                          [--no-velocity] [--no-none] [--none-ratio R] [--classes K] [--tag NAME]
+                          [--out PATH]
 """
 import argparse
 import datetime as dt
@@ -17,6 +21,7 @@ from torch import nn
 
 import config
 import features as F
+import negatives
 from model import SLRModel
 
 
@@ -38,11 +43,13 @@ def load_split(split: str, n_classes: int) -> tuple[list[np.ndarray], np.ndarray
 
 
 def augment(s: np.ndarray, rng: np.random.Generator, mirror_p: float) -> np.ndarray:
-    """Random temporal crop, mirror, rotation, scale and shift of a normalized clip."""
+    """Random temporal crop, speed (frame rate), mirror, rotation, scale and shift of a normalized clip."""
     n = len(s)
     keep = min(n, max(config.MIN_FRAMES, round(n * rng.uniform(*config.AUG_CROP))))
     start = rng.integers(0, n - keep + 1)
     s = s[start: start + keep]
+    m = max(config.MIN_FRAMES, round(keep * rng.uniform(*config.AUG_SPEED)))
+    s = s[F.resample_idx(keep, m)]
     if rng.random() < mirror_p:
         s = F.mirror(s)
     mask = np.any(s != 0, axis=-1, keepdims=True)
@@ -85,6 +92,14 @@ def evaluate(model: nn.Module, x: torch.Tensor, y: torch.Tensor) -> tuple[float,
     return *topk(logits, y), loss
 
 
+@torch.no_grad()
+def none_rate(model: nn.Module, x: torch.Tensor, none_idx: int) -> float:
+    """% of inputs whose top-1 is "not a sign"."""
+    model.eval()
+    pred = torch.cat([model(x[i: i + 256]).argmax(1) for i in range(0, len(x), 256)])
+    return (pred == none_idx).float().mean().item() * 100
+
+
 def git_hash() -> str:
     try:
         h = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=config.ROOT,
@@ -114,6 +129,9 @@ def main() -> None:
     ap.add_argument("--no-aug", action="store_true", help="no augmentation (overfit/bug check)")
     ap.add_argument("--no-mirror", action="store_true", help="augmentation without mirroring")
     ap.add_argument("--no-velocity", action="store_true", help="positions only (ablation)")
+    ap.add_argument("--no-none", action="store_true", help='no "not a sign" output (control)')
+    ap.add_argument("--none-ratio", type=float, default=config.NONE_RATIO,
+                    help="negatives per epoch as a fraction of the training clips")
     ap.add_argument("--tag", default="main")
     ap.add_argument("--out", type=Path, default=config.CHECKPOINT_PATH)
     ap.add_argument("--no-log", action="store_true", help="don't append to results.md")
@@ -133,12 +151,19 @@ def main() -> None:
         return torch.from_numpy(np.stack([to_input(s, velocity) for s in clips])).to(device)
 
     val_x, val_t = tensor(val_clips), torch.from_numpy(val_y).to(device)
-    train_x_clean = tensor(train_clips)  # used directly when --no-aug
+    train_x_clean = tensor(train_clips)
     train_t = torch.from_numpy(train_y).to(device)
+    use_none = not a.no_none
+    none_idx = a.classes  # "not a sign" output index
+    n_neg = round(a.none_ratio * len(train_clips)) if use_none else 0
+    # fixed validation negatives from val clips only (secondary check: they share the generator)
+    vrng = np.random.default_rng(a.seed + 1)
+    val_neg_x = tensor([negatives.sample(val_clips, vrng) for _ in range(len(val_clips))])
 
     in_dim = config.FEAT_DIM if velocity else config.POS_DIM
-    model = SLRModel(in_dim, a.classes, a.hidden).to(device)
-    steps = math.ceil(len(train_clips) / config.BATCH_SIZE)
+    n_out = a.classes + 1 if use_none else a.classes
+    model = SLRModel(in_dim, n_out, a.hidden).to(device)
+    steps = math.ceil((len(train_clips) + n_neg) / config.BATCH_SIZE)
     opt = torch.optim.AdamW(model.parameters(), lr=config.LR, weight_decay=config.WEIGHT_DECAY)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=config.MAX_LR, epochs=a.epochs,
                                                 steps_per_epoch=steps)
@@ -148,7 +173,8 @@ def main() -> None:
 
     with open(config.LABELS_PATH) as f:
         labels = json.load(f)[: a.classes]
-    cfg = {"in_dim": in_dim, "n_classes": a.classes, "hidden": a.hidden, "velocity": velocity,
+    cfg = {"in_dim": in_dim, "n_classes": a.classes, "n_out": n_out, "none": use_none,
+           "none_ratio": a.none_ratio if use_none else 0.0, "hidden": a.hidden, "velocity": velocity,
            "aug": not a.no_aug, "mirror": mirror_p > 0, "epochs": a.epochs, "seed": a.seed}
     best = (-1.0, -1.0)
     a.out.parent.mkdir(parents=True, exist_ok=True)
@@ -156,16 +182,16 @@ def main() -> None:
     for epoch in range(1, a.epochs + 1):
         t0 = time.time()
         model.train()
-        perm = rng.permutation(len(train_clips))
+        seqs = train_clips + [negatives.sample(train_clips, rng) for _ in range(n_neg)]
+        ys = torch.cat([train_t, torch.full((n_neg,), none_idx, device=device)])
+        perm = rng.permutation(len(seqs))
         tot_loss, correct = 0.0, 0
         for b in range(steps):
             idx = perm[b * config.BATCH_SIZE: (b + 1) * config.BATCH_SIZE]
-            if a.no_aug:
-                xb = train_x_clean[idx]
-            else:
-                xb = torch.from_numpy(np.stack(
-                    [to_input(augment(train_clips[i], rng, mirror_p), velocity) for i in idx])).to(device)
-            yb = train_t[idx]
+            xb = torch.from_numpy(np.stack(
+                [to_input(seqs[i] if a.no_aug else augment(seqs[i], rng, mirror_p), velocity)
+                 for i in idx])).to(device)
+            yb = ys[idx]
             with torch.autocast("cuda", enabled=use_amp):
                 logits = model(xb)
                 loss = loss_fn(logits, yb)
@@ -177,12 +203,14 @@ def main() -> None:
             tot_loss += loss.item() * len(idx)
             correct += (logits.argmax(1) == yb).sum().item()
         v1, v5, vloss = evaluate(model, val_x, val_t)
+        vneg = none_rate(model, val_neg_x, none_idx) if use_none else float("nan")
         if (v1, v5) > best:
             best = (v1, v5)
             torch.save({"w": model.state_dict(), "labels": labels, "config": cfg}, a.out)
-        print(f"ep {epoch:3d} | loss {tot_loss / len(train_clips):.3f} | train acc "
-              f"{100 * correct / len(train_clips):5.1f} | val loss {vloss:.3f} top1 {v1:5.1f} "
-              f"top5 {v5:5.1f} | lr {sched.get_last_lr()[0]:.2e} | {time.time() - t0:.1f}s", flush=True)
+        print(f"ep {epoch:3d} | loss {tot_loss / len(seqs):.3f} | train acc "
+              f"{100 * correct / len(seqs):5.1f} | val loss {vloss:.3f} top1 {v1:5.1f} "
+              f"top5 {v5:5.1f} none {vneg:5.1f} | lr {sched.get_last_lr()[0]:.2e} | "
+              f"{time.time() - t0:.1f}s", flush=True)
 
     ck = torch.load(a.out, map_location=device)
     model.load_state_dict(ck["w"])
@@ -192,10 +220,14 @@ def main() -> None:
     test = evaluate(model, tensor(test_clips), torch.from_numpy(test_y).to(device))[:2]
     print(f"best checkpoint: train {tr1:.1f}/{tr5:.1f} | val {val[0]:.1f}/{val[1]:.1f} | "
           f"test {test[0]:.1f}/{test[1]:.1f} (top-1/top-5, n_test={len(test_clips)})")
+    if use_none:
+        print(f'val negatives called "not a sign": {none_rate(model, val_neg_x, none_idx):.1f}% | '
+              f'val words called "not a sign": {none_rate(model, val_x, none_idx):.1f}%')
     if not a.no_log:
         hp = (f"classes={a.classes} hidden={a.hidden} epochs={a.epochs} seed={a.seed} "
               f"aug={'off' if a.no_aug else 'on'} mirror={'on' if mirror_p and not a.no_aug else 'off'} "
-              f"velocity={'on' if velocity else 'off'}")
+              f"velocity={'on' if velocity else 'off'} "
+              f"none={a.none_ratio if use_none else 'off'}")
         append_result(a.tag, hp, val, test)
 
 

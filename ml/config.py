@@ -24,6 +24,8 @@ HAND_MODEL_PATH = WEB_MODELS_DIR / "hand_landmarker.task"
 
 # ---- Data contract (spec section 5) ----
 N_CLASSES = 100
+NONE_CLASS = N_CLASSES  # extra model output: "not one of the words" (no vote)
+N_OUT = N_CLASSES + 1
 T = 32
 POSE_IDX = [0, 11, 12, 13, 14, 15, 16]  # nose, L/R shoulder, L/R elbow, L/R wrist
 N_POSE = len(POSE_IDX)
@@ -66,7 +68,12 @@ LR = 1e-3
 MAX_LR = 2e-3
 WEIGHT_DECAY = 1e-2
 LABEL_SMOOTHING = 0.1
-AUG_CROP = (0.8, 1.0)
+AUG_CROP = (0.6, 1.0)  # a 1.6 s live window covers >= ~60% of most signs
+AUG_SPEED = (0.5, 1.25)  # resample length x this: 12.5-31 fps for 25 fps videos
+# "Not a sign" negatives, cut from the same split's clips (ml/negatives.py)
+NONE_RATIO = 0.3  # negatives per epoch, as a fraction of the training clips
+NEG_PART = (0.1, 0.3)  # lead-in/lead-out/transition pieces: this fraction of a clip's hand span
+NEG_JITTER = 0.006  # per-frame landmark noise for still hands (normalized units; measured 0.003-0.03)
 AUG_MIRROR_P = 0.5
 AUG_ROT_DEG = 15.0
 AUG_SCALE = (0.85, 1.15)
