@@ -1,9 +1,12 @@
-// Webcam access: start/stop, camera list, per-frame callback (requestVideoFrameCallback, with a
-// requestAnimationFrame fallback). Frames are never mirrored here; only the display is (CSS).
+// Video sources: the webcam or a local video file, with a per-frame callback
+// (requestVideoFrameCallback, with a requestAnimationFrame fallback). Frames are never mirrored
+// here; only the webcam display is (CSS).
 
 export type FrameCallback = (video: HTMLVideoElement, timestampMs: number) => void;
 
 export class CameraError extends Error {}
+
+export type SourceKind = 'camera' | 'file';
 
 const MESSAGES: Record<string, string> = {
   NotAllowedError: 'Camera permission was denied. Allow camera access in the browser settings and try again.',
@@ -20,12 +23,23 @@ export class Camera {
   private running = false;
   private frameCb: FrameCallback | null = null;
   private endedCb: (() => void) | null = null;
+  private fileEndedCb: (() => void) | null = null;
+  private fileUrl: string | null = null;
   private lastTime = -1;
+  private vfcHandle = 0;
+  private rafHandle = 0;
+  /** What is playing: the webcam, a video file, or nothing. */
+  kind: SourceKind | null = null;
 
   constructor(video: HTMLVideoElement) {
     this.video = video;
     video.muted = true;
     video.playsInline = true;
+    video.addEventListener('ended', () => {
+      if (this.kind !== 'file' || !this.running) return;
+      this.stop();
+      this.fileEndedCb?.();
+    });
   }
 
   get active(): boolean {
@@ -39,6 +53,27 @@ export class Camera {
   /** Called when the camera stops on its own (unplugged, revoked). */
   onEnded(cb: () => void): void {
     this.endedCb = cb;
+  }
+
+  /** Called when a video file has played to the end. */
+  onFileEnded(cb: () => void): void {
+    this.fileEndedCb = cb;
+  }
+
+  /** Play a local video file (once, at normal speed) instead of the webcam. */
+  async startFile(file: Blob): Promise<void> {
+    this.stop();
+    this.fileUrl = URL.createObjectURL(file);
+    this.video.loop = false;
+    this.video.src = this.fileUrl;
+    try {
+      await this.video.play();
+    } catch (e) {
+      this.stop();
+      throw new CameraError(`This video could not be played (${e instanceof Error ? e.message : String(e)}). ` +
+        'Try an MP4 (H.264) or WebM file.');
+    }
+    this.begin('file');
   }
 
   async start(deviceId?: string): Promise<void> {
@@ -67,17 +102,40 @@ export class Camera {
       });
     }
     this.video.srcObject = this.stream;
-    await this.video.play();
-    this.running = true;
-    this.lastTime = -1;
-    this.schedule();
+    try {
+      await this.video.play();
+    } catch (e) {
+      this.stop(); // don't leave the camera (and its light) on
+      throw new CameraError(`The camera could not be started (${e instanceof Error ? e.message : String(e)}).`);
+    }
+    this.begin('camera');
   }
 
   stop(): void {
     this.running = false;
+    this.kind = null;
+    // A pending callback would otherwise fire on the next session's first frame and start a
+    // second frame loop (every frame processed twice after a restart).
+    if (this.vfcHandle) this.video.cancelVideoFrameCallback(this.vfcHandle);
+    if (this.rafHandle) cancelAnimationFrame(this.rafHandle);
+    this.vfcHandle = this.rafHandle = 0;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.video.srcObject = null;
+    if (this.fileUrl) {
+      this.video.pause();
+      this.video.removeAttribute('src');
+      this.video.load();
+      URL.revokeObjectURL(this.fileUrl);
+      this.fileUrl = null;
+    }
+  }
+
+  private begin(kind: SourceKind): void {
+    this.kind = kind;
+    this.running = true;
+    this.lastTime = -1;
+    this.schedule();
   }
 
   /** The deviceId of the camera in use, if any. */
@@ -94,9 +152,9 @@ export class Camera {
   private schedule(): void {
     if (!this.running) return;
     if ('requestVideoFrameCallback' in this.video) {
-      this.video.requestVideoFrameCallback(this.tickVfc);
+      this.vfcHandle = this.video.requestVideoFrameCallback(this.tickVfc);
     } else {
-      requestAnimationFrame(this.tickRaf);
+      this.rafHandle = requestAnimationFrame(this.tickRaf);
     }
   }
 

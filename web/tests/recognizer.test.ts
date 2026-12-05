@@ -71,4 +71,34 @@ describe('Recognizer', () => {
     }
     expect(got.length).toBeGreaterThan(1);
   });
+
+  it('finish + decideFinal: a confident last guess is accepted when the input ends', () => {
+    const r = new Recognizer({ threshold: 0.6, votes: 3, predictEvery: 4, windowS: 1.6 });
+    hands(18).forEach((f, i) => r.step(f, (i * 1000) / 30));
+    expect(r.finish()).toBe('classify');
+    expect(r.windowFrames).toBe(18);
+    expect(r.decideFinal({ idx: 7, p: 0.5 })).toBe(NONE);
+    expect(r.decideFinal({ idx: 7, p: 0.9 })).toBe(7);
+  });
+
+  it('finish: nothing to decide without hands or with too few frames', () => {
+    const r = new Recognizer({ threshold: 0.6, votes: 3, predictEvery: 4, windowS: 1.6 });
+    hands(10).forEach((f, i) => r.step(f, (i * 1000) / 30));
+    expect(r.finish()).toBe('nohands');
+    empty(60).forEach((f, i) => r.step(f, ((10 + i) * 1000) / 30)); // > 1.6 s: hands out of the window
+    expect(r.finish()).toBe('nohands');
+  });
+
+  it('decideFinal does not repeat the word just accepted', () => {
+    const r = new Recognizer({ threshold: 0.6, votes: 3, predictEvery: 4, windowS: 1.6 });
+    let accepted = NONE;
+    hands(24).forEach((f, i) => {
+      if (r.step(f, (i * 1000) / 30) === 'classify') accepted = r.decide({ idx: 5, p: 0.9 });
+    });
+    expect(accepted).toBe(5);
+    hands(20).forEach((f, i) => r.step(f, ((24 + i) * 1000) / 30));
+    expect(r.finish()).toBe('classify');
+    expect(r.decideFinal({ idx: 5, p: 0.9 })).toBe(NONE);
+    expect(r.decideFinal({ idx: 6, p: 0.9 })).toBe(6);
+  });
 });

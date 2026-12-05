@@ -53,14 +53,18 @@
         </div>
 
         <div class="stage">
-          <div class="video-wrap">
+          <div class="video-wrap" id="video-wrap">
             <div class="mirror">
               <video id="video" playsinline muted></video>
               <canvas id="overlay"></canvas>
             </div>
             <div class="video-cover" id="video-cover">
               <p id="video-msg">Your video stays on this device.</p>
-              <button class="primary" id="btn-camera">Start camera</button>
+              <div class="cover-actions">
+                <button class="primary" id="btn-camera">Start camera</button>
+                <button id="btn-file" title="Recognize signs in a video file (or drop one here)">Open a video file</button>
+              </div>
+              <input type="file" id="file-input" accept="video/*" hidden />
             </div>
           </div>
 
@@ -100,10 +104,17 @@
           (Conv1D + bidirectional GRU) trained on the WLASL100 dataset. When the network is confident
           about the same word several times in a row, the word is added to the sentence.
         </p>
+        <h2>Video files</h2>
+        <p>
+          Besides the webcam, you can open (or drop) a video file of someone signing. It plays once at
+          normal speed through the same recognizer; the last sign is decided when the video ends.
+          Recorded videos are shown unmirrored.
+        </p>
         <h2>Privacy</h2>
         <p>
           Everything runs in your browser. No video frame, landmark or result is ever sent over the
-          network. The only downloads are the app and its model files, which are cached for offline use.
+          network, and video files are read locally. The only downloads are the app and its model files,
+          which are cached for offline use.
         </p>
         <h2>Limitations</h2>
         <ul>

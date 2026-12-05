@@ -45,6 +45,7 @@ export class Recognizer {
   private noHandStreak = 0;
   private lastAccepted = NONE;
   private handsLeftSinceAccept = true;
+  private lastTs = 0;
 
   constructor(settings: RecognizerSettings = DEFAULT_SETTINGS) {
     this.settings = { ...settings };
@@ -52,6 +53,7 @@ export class Recognizer {
 
   step(frame: Float32Array, timestampMs: number): StepKind {
     this.ring.push(frame, timestampMs);
+    this.lastTs = timestampMs;
     this.frameCount++;
     if (hasHand(frame)) {
       this.noHandStreak = 0;
@@ -60,13 +62,19 @@ export class Recognizer {
     }
     if (this.frameCount % this.settings.predictEvery !== 0) return 'wait';
 
-    const n = this.ring.copyWindow(timestampMs - this.settings.windowS * 1000, this.window);
-    if (n < MIN_WINDOW_FRAMES || !windowHasHand(this.window, n)) {
+    if (!this.fillWindow()) {
       this.vote(NONE);
       return 'nohands';
     }
-    this.windowFrames = n;
     return 'classify';
+  }
+
+  /**
+   * The input ended (a video file finished): fill `window` with the last frames, so the caller can
+   * classify once more and call decideFinal(). 'nohands' if there is nothing left to decide.
+   */
+  finish(): StepKind {
+    return this.fillWindow() ? 'classify' : 'nohands';
   }
 
   /** Vote with the model's best guess; returns the accepted class, or NONE. */
@@ -80,6 +88,18 @@ export class Recognizer {
     return v;
   }
 
+  /**
+   * Last decision when no more frames will come: accept a confident guess without waiting for the
+   * remaining votes, unless it repeats the last accepted word (its tail is still in the window).
+   */
+  decideFinal(best: Guess): number {
+    const v = best.p > this.settings.threshold ? best.idx : NONE;
+    if (v === NONE || v === this.lastAccepted) return NONE;
+    this.lastAccepted = v;
+    this.reset();
+    return v;
+  }
+
   /** Forget the last accepted word (after Undo/Clear), so it can be signed again at once. */
   forgetLast(): void {
     this.lastAccepted = NONE;
@@ -89,6 +109,13 @@ export class Recognizer {
   reset(): void {
     this.ring.clear();
     this.nVotes = 0;
+  }
+
+  private fillWindow(): boolean {
+    const n = this.ring.copyWindow(this.lastTs - this.settings.windowS * 1000, this.window);
+    if (n < MIN_WINDOW_FRAMES || !windowHasHand(this.window, n)) return false;
+    this.windowFrames = n;
+    return true;
   }
 
   private vote(v: number): void {

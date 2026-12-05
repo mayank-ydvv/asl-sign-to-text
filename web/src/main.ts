@@ -27,6 +27,7 @@ let model: Model;
 let camera: Camera;
 let practice: Practice;
 let practiceTimer = 0;
+let practiceWaiting = false; // a pass was just shown; ignore signs until the next word appears
 const inPractice = () => currentView() === 'practice';
 
 // ---------------- model download with progress ----------------
@@ -36,8 +37,9 @@ async function fetchAll(urls: string[]): Promise<Uint8Array[]> {
     if (!r.ok) throw new Error(`${u} returned ${r.status}`);
     return r;
   }));
-  // Content-Length is the compressed size when the server gzips; grow the total if exceeded.
-  let total = responses.reduce((s, r) => s + Number(r.headers.get('content-length') ?? 0), 0);
+  // Count decompressed bytes against the known uncompressed total (Content-Length would be the
+  // compressed size when the server gzips); grow the total if the files changed size.
+  let total = __MODEL_BYTES__;
   let received = 0;
   return Promise.all(responses.map(async (r) => {
     const reader = r.body!.getReader();
@@ -73,12 +75,15 @@ async function load(): Promise<void> {
 }
 
 // ---------------- per-frame loop ----------------
-let busy = false;
+let busy: Promise<void> | null = null; // the prediction in flight, if any
 let frames = 0;
 let fpsT0 = performance.now();
 let fps = 0;
 let lowFpsSeconds = 0;
 let paused = false;
+/** Bumped whenever the source stops or the recognizer state is thrown away; a prediction that
+ * started under an older generation is dropped when it resolves. */
+let generation = 0;
 const timing = { lm: 0, prep: 0, infer: 0 };
 const ema = (old: number, v: number) => (old ? old * 0.9 + v * 0.1 : v);
 
@@ -94,31 +99,41 @@ function onFrame(video: HTMLVideoElement, ts: number): void {
   const kind = recognizer.step(frame, ts);
   if (kind === 'nohands') ui.showIdle(landmarks.handsVisible ? 'Keep signing…' : 'No hands in view');
   if (kind === 'classify' && !busy) {
-    busy = true;
     const p0 = performance.now();
     prep(recognizer.window, recognizer.windowFrames, model.input);
     timing.prep = ema(timing.prep, performance.now() - p0);
-    void classify();
+    busy = classify(false).finally(() => {
+      busy = null;
+    });
   }
   countFrame();
 }
 
-async function classify(): Promise<void> {
+/** Run the model on model.input; `final` = the input has ended, decide without more votes. */
+async function classify(final: boolean): Promise<void> {
+  const gen = generation;
   try {
     const top = await model.predict();
+    if (gen !== generation) return;
     timing.infer = ema(timing.infer, model.lastMs);
     ui.showPrediction(top, settings.threshold);
     if (inPractice()) practice.observe(model.probs);
-    const accepted = recognizer.decide(top[0]);
+    const accepted = final ? recognizer.decideFinal(top[0]) : recognizer.decide(top[0]);
     if (accepted === NONE) return;
     if (inPractice()) gradePractice(accepted);
     else addWord(labels[accepted]);
   } catch (e) {
     console.error(e);
     ui.setModelState('error', 'error');
-  } finally {
-    busy = false;
   }
+}
+
+/** A video file ended: decide on the frames still in the window (a sign may end with the clip). */
+async function finishFile(): Promise<void> {
+  await busy;
+  if (recognizer.finish() !== 'classify') return;
+  prep(recognizer.window, recognizer.windowFrames, model.input);
+  await classify(true);
 }
 
 function countFrame(): void {
@@ -187,6 +202,7 @@ function renderPractice(msg: string, cls = ''): void {
 
 function nextPracticeWord(skip = false): void {
   clearTimeout(practiceTimer);
+  practiceWaiting = false;
   if (skip) practice.skip();
   else practice.next();
   recognizer.reset();
@@ -195,10 +211,12 @@ function nextPracticeWord(skip = false): void {
 }
 
 function gradePractice(accepted: number): void {
+  if (practiceWaiting) return;
   const a = practice.grade(accepted);
   const conf = `${Math.round(a.targetP * 100)}% confidence for “${labels[practice.target]}”`;
   if (a.pass) {
     renderPractice(`✓ Correct! ${conf}`, 'pass');
+    practiceWaiting = true;
     practiceTimer = window.setTimeout(() => nextPracticeWord(), 1500);
   } else {
     renderPractice(`✗ That looked like “${labels[accepted]}”. Best ${conf}. Try again.`, 'fail');
@@ -210,11 +228,22 @@ function gradePractice(accepted: number): void {
 function setCover(state: 'idle' | 'running' | 'error', msg = ''): void {
   const cover = $('video-cover');
   const btn = $<HTMLButtonElement>('btn-camera');
-  cover.classList.toggle('minimal', state === 'running');
+  const running = state === 'running';
+  cover.classList.toggle('minimal', running);
   cover.classList.toggle('error', state === 'error');
-  btn.textContent = state === 'running' ? 'Stop camera' : 'Start camera';
-  btn.classList.toggle('primary', state !== 'running');
+  btn.textContent = !running ? 'Start camera' : camera.kind === 'file' ? 'Stop video' : 'Stop camera';
+  btn.classList.toggle('primary', !running);
+  $('btn-file').hidden = running;
+  // a recorded video is shown as recorded; only the live webcam is mirrored
+  $('video-wrap').classList.toggle('file', running && camera.kind === 'file');
   if (msg) $('video-msg').textContent = msg;
+}
+
+function sourceStarted(): void {
+  generation++;
+  recognizer.reset();
+  setCover('running');
+  if (inPractice()) renderPractice('Sign the word when ready.');
 }
 
 async function startCamera(): Promise<void> {
@@ -229,9 +258,7 @@ async function startCamera(): Promise<void> {
       saveSettings(settings);
       await camera.start();
     }
-    recognizer.reset();
-    setCover('running');
-    if (inPractice()) renderPractice('Sign the word when ready.');
+    sourceStarted();
     await fillCameraList();
   } catch (e) {
     setCover('error', e instanceof CameraError ? e.message : `Could not start the camera: ${String(e)}`);
@@ -240,11 +267,30 @@ async function startCamera(): Promise<void> {
   }
 }
 
-function stopCamera(): void {
+async function startFile(file: File): Promise<void> {
+  if (!file.type.startsWith('video/') && !/\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name)) {
+    ui.toast('That is not a video file');
+    return;
+  }
+  const btn = $<HTMLButtonElement>('btn-camera');
+  btn.disabled = true;
+  try {
+    await camera.startFile(file);
+    sourceStarted();
+    ui.toast(`Playing ${file.name}`);
+  } catch (e) {
+    setCover('error', e instanceof CameraError ? e.message : `Could not play the video: ${String(e)}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function stopCamera(idleText = 'Camera off'): void {
   camera.stop();
+  generation++;
   recognizer.reset();
   ui.setHands(false);
-  ui.showIdle('Camera off');
+  ui.showIdle(idleText);
   ui.setFps(0);
   drawSkeleton($('overlay') as HTMLCanvasElement, new Float32Array(147), 1, 1, false);
   setCover('idle', 'Your video stays on this device.');
@@ -377,7 +423,31 @@ async function boot(): Promise<void> {
     stopCamera();
     setCover('error', 'The camera was disconnected. Reconnect it and press Start camera.');
   });
+  camera.onFileEnded(async () => {
+    await finishFile();
+    stopCamera('Video finished');
+    setCover('idle', 'The video has finished. Open another one or start the camera.');
+  });
   $('btn-camera').addEventListener('click', toggleCamera);
+  const fileInput = $<HTMLInputElement>('file-input');
+  $('btn-file').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = ''; // so picking the same file again still fires 'change'
+    if (file) void startFile(file);
+  });
+  const wrap = $('video-wrap');
+  wrap.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    wrap.classList.add('drop');
+  });
+  wrap.addEventListener('dragleave', () => wrap.classList.remove('drop'));
+  wrap.addEventListener('drop', (e) => {
+    e.preventDefault();
+    wrap.classList.remove('drop');
+    const file = e.dataTransfer?.files[0];
+    if (file) void startFile(file);
+  });
   $('btn-undo').addEventListener('click', undo);
   $('btn-clear').addEventListener('click', clear);
   $('btn-copy').addEventListener('click', () => void copy());
@@ -387,11 +457,17 @@ async function boot(): Promise<void> {
   renderPractice('Start the camera, then sign the word.');
   $('btn-practice-next').addEventListener('click', () => nextPracticeWord(true));
   window.addEventListener('hashchange', () => {
+    const view = currentView();
+    // leaving the camera views: stop, so no words are added (and no camera runs) out of sight
+    if (view !== 'recognize' && view !== 'practice' && camera.active) stopCamera();
+    generation++;
+    recognizer.reset();
     if (inPractice()) nextPracticeWord();
   });
   document.addEventListener('visibilitychange', () => {
     paused = document.hidden;
     if (!paused) {
+      generation++;
       recognizer.reset();
       fpsT0 = performance.now();
       frames = 0;
