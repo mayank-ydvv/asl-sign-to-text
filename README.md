@@ -60,6 +60,21 @@ Overlays confirm the left/right assignment. On these unmirrored videos MediaPipe
 label `"Left"` is the signer's left hand (91% agreement with the pose wrists), so
 `HANDEDNESS_LEFT_LABEL = "Left"` (only used when no pose is found).
 
+## Train, evaluate, export
+
+```bash
+.venv/bin/python ml/train.py --no-aug --classes 10 --epochs 60 --tag overfit-10cls --out ml/checkpoints/overfit10.pt
+.venv/bin/python ml/train.py --tag main      # -> ml/model.pt, appends to ml/results.md
+.venv/bin/python ml/evaluate.py              # -> ml/reports/
+bash ml/run_ablations.sh                     # Phase 4 ablations
+.venv/bin/python ml/export_onnx.py           # -> web/public/models/slr.onnx, labels.json, parity fixtures
+```
+
+Results so far (main model, 747 train clips): val 72.7 / 88.5, test 70.0 / 86.0 top-1 / top-5.
+Ablations are in `ml/results.md`. The shipped `slr.onnx` stores its weights as float16 with a Cast
+back to float32 (2.87 MB instead of 5.72 MB, same test accuracy). Dynamic int8 can't quantize the
+GRU, so it only saved 7%.
+
 ## Run
 
 ```bash
