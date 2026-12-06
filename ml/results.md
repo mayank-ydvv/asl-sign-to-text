@@ -15,10 +15,16 @@ Rows are appended by `train.py`. Every number has a command that regenerates it.
 | 2026-12-05 | 9e57285-dirty | no-mirror | classes=100 hidden=192 epochs=150 seed=43 aug=on mirror=off velocity=on | 71.5 | 89.1 | 70.0 | 87.0 |
 | 2026-12-05 | 9e57285-dirty | hidden-128 | classes=100 hidden=128 epochs=150 seed=43 aug=on mirror=on velocity=on | 72.1 | 90.3 | 67.0 | 85.0 |
 | 2026-12-05 | 9e57285-dirty | hidden-256 | classes=100 hidden=256 epochs=150 seed=43 aug=on mirror=on velocity=on | 72.1 | 90.9 | 70.0 | 90.0 |
+| 2026-12-06 | 7a40272-dirty | control-speedaug | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=off | 71.5 | 93.3 | 69.0 | 89.0 |
+| 2026-12-06 | 7a40272-dirty | none-0.3 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 | 67.9 | 92.1 | 65.0 | 87.0 |
+| 2026-12-06 | 5b8ffec | none-0.3-v2 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 | 72.1 | 92.7 | 70.0 | 88.0 |
+| 2026-12-06 | 5b8ffec | none-0.15-v2 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.15 | 69.1 | 93.3 | 68.0 | 88.0 |
 
 Note: rows marked `9e57285-dirty` ran while unrelated files (web/, ml/export_onnx.py, .gitignore)
 were being edited; `git diff 9e57285 -- ml/train.py ml/model.py ml/features.py ml/config.py`
 is empty, so they used the code at 9e57285.
+Rows marked `7a40272-dirty` ran while web/ files and ml/tests/test_config.py were being edited;
+ml/ code was at 7a40272.
 
 ## Phase 4: ablations (mean of seeds 42 and 43)
 
@@ -43,6 +49,9 @@ yes -> short, fish -> how, before -> paper, africa -> orange). On test every con
 Confusion matrices: `ml/reports/confusion_{test,val}.png`.
 
 ## Live decision rule replayed on val clips
+
+(Model before the "not a sign" output, first accepted word only. The newer every-word replay is in
+"Not a sign output" below.)
 
 Regenerate: `python ml/simulate_live.py` (shipped `slr.onnx`, each video's real fps, 0.5 s without
 hands after the sign, predict every 4 frames, 1.6 s window, first accepted word per clip).
@@ -87,5 +96,53 @@ button: same hit/miss on all 9 (the word lists differ on 3), at 23–30 FPS on a
 The single/multi split was made after seeing the results, from the titles alone. Failure modes:
 words added while the person talks or gestures between signs (e.g. "white" four times during
 "happy birthday"); "dog" is a frequent wrong guess (5 clips); 9 clips gave no word at all.
-| 2026-12-06 | 7a40272-dirty | control-speedaug | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=off | 71.5 | 93.3 | 69.0 | 89.0 |
-| 2026-12-06 | 7a40272-dirty | none-0.3 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 | 67.9 | 92.1 | 65.0 | 87.0 |
+
+## "Not a sign" output (2026-12-06)
+
+The model gets a 101st output, "not a sign"; when it is at least as likely as every word, the
+window votes for nothing (`bestGuess` in recognizer.ts, `best_guess` in simulate_live.py).
+Training negatives are cut from each split's own clips (`ml/negatives.py`), with no new footage:
+the first or last 10-30% of a clip (hands rising or lowering), the end of one clip joined to the
+start of another (the gap between two signs), and one frame held still with landmark-level jitter.
+
+**Decided before training (val only; YouTube run once at the end):** ship if, at some threshold,
+the share of val clips whose word is accepted stays >= 45.5% (old model at 0.6: 48.5%, minus 3 pp)
+and wrong words per clip fall to <= 0.12 (old: 0.16, -25%), and whole-clip top-1 at 12.5 fps stays
+within 3 pp of the old model (70.9%).
+
+Every accepted word is counted (`python ml/simulate_live.py --model M`): "right" = clips whose word
+was accepted at least once, "wrong/clip" = other accepted words per clip, precision = right words
+/ all accepted words. Each val clip is followed by 0.5 s without hands.
+
+| val, threshold 0.6 | right | wrong/clip | nothing | precision | whole-clip top-1, 25 / 12.5 / 8 fps |
+|---|---|---|---|---|---|
+| old model | 48.5% | 0.16 | 41.2% | 79.4% | 72.7 / 70.9 / 69.1 |
+| control: new augmentation, no "not a sign" | 47.3% | 0.13 | 43.0% | 82.8% | 71.5 / 70.9 / – |
+| first try (negatives shorter than signs) | 48.5% | 0.08 | 43.6% | 87.3% | 67.9 / 65.5 / 59.4 |
+| **shipped** (negatives 30% of train clips) | **49.1%** | **0.10** | 43.0% | **85.8%** | 72.1 / 69.1 / 69.1 |
+| negatives 15% | 46.1% | 0.09 | 46.1% | 85.3% | 69.1 / 69.7 / 69.1 |
+
+The first try failed the 12.5 fps check: it called 7% of word clips at 12.5 fps (18% at 8 fps)
+"not a sign", because its negatives had fewer distinct frames than the signs. Fixed by stretching
+each negative to the length of a random clip by interpolation and by training signs down to 9 fps
+(`AUG_SPEED`). The shipped model calls 4.2% of val word clips (6.1% at 12.5 fps) and 98% of generated
+val negatives (secondary check: same generator) "not a sign"; test top-1 is 70.0%, as before.
+Single seed (42) for each row; 1 val clip = 0.6 pp.
+
+Shipped model at other thresholds (val, 25 fps): 0.4: 63.0% right / 0.22 wrong; 0.5: 55.8% / 0.12;
+0.7: 42.4% / 0.07. The default threshold stays 0.6.
+
+YouTube clips (the same 50 IDs as above, 42 still online; re-downloaded for this check and deleted
+afterwards). Landmarks from the Python pipeline, each video decided at its end, so the old model's
+numbers differ slightly from the browser run above:
+
+| YouTube, 42 clips | threshold | right | wrong/clip | any wrong | nothing | precision |
+|---|---|---|---|---|---|---|
+| old model | 0.6 | 57.1% | 0.95 | 50.0% | 14.3% | 50.6% |
+| shipped | 0.5 | 54.8% | 0.83 | 40.5% | 19.0% | 56.8% |
+| **shipped** | **0.6** | **54.8%** | **0.48** | 35.7% | 23.8% | **68.3%** |
+| shipped | 0.7 | 50.0% | 0.24 | 23.8% | 33.3% | 77.3% |
+
+Wrong words per clip halve for one fewer right clip (24 -> 23 of 42). The negatives contain no
+talking or gesturing footage, which is where most of the remaining wrong words come from.
+

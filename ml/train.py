@@ -115,8 +115,10 @@ def git_hash() -> str:
 def append_result(tag: str, hp: str, val: tuple, test: tuple) -> None:
     row = (f"| {dt.date.today()} | {git_hash()} | {tag} | {hp} | {val[0]:.1f} | {val[1]:.1f} | "
            f"{test[0]:.1f} | {test[1]:.1f} |\n")
-    with open(config.RESULTS_PATH, "a") as f:
-        f.write(row)
+    lines = config.RESULTS_PATH.read_text().splitlines(keepends=True)
+    last = max((i for i, line in enumerate(lines) if line.startswith("| 20")), default=len(lines) - 1)
+    lines.insert(last + 1, row)  # after the last run row, not after the sections below the table
+    config.RESULTS_PATH.write_text("".join(lines))
 
 
 # ---------------- main ----------------

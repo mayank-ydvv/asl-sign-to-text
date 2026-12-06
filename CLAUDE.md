@@ -11,7 +11,7 @@ phases from the original spec; README has results and the full reproduce steps.
 - Setup: `uv venv --python 3.11 .venv && uv pip install -r ml/requirements.txt`; `cd web && npm install`
 - Tests: `.venv/bin/pytest ml/tests -q`; `cd web && npm test`
 - Pipeline: `ml/check_data.py` → `ml/extract.py` → `ml/train.py` → `ml/evaluate.py` → `ml/export_onnx.py`
-- Checks: `ml/simulate_live.py` (live rule on val); `ml/make_e2e_cases.py` + `web/e2e.html` (browser vs Python); `node web/scripts/size-report.mjs`
+- Checks: `ml/simulate_live.py [--model M] [--decimate 2] [--videos DIR]` (live rule, every accepted word); `ml/make_e2e_cases.py` + `web/e2e.html` (browser vs Python); `node web/scripts/size-report.mjs`
 - Replay: `e2e.html?live=<dir>` runs clips in `web/e2e-data/<dir>/` through the live rule frame by frame (results in `window.__live`); `web/scripts/video-files-console.js` drives the real file input in real time
 - Web: `cd web && npm run dev | npm run build` (pre-hooks copy MediaPipe wasm into public/mediapipe/)
 
@@ -34,4 +34,7 @@ phases from the original spec; README has results and the full reproduce steps.
 - slr.onnx stores weights as fp16 + Cast (export picks the smallest variant within 1 pp of fp32).
 - mediapipe pulls `opencv-contrib-python`, so `opencv-python` is not pinned.
 - Results rows in results.md get `-dirty` if tracked files (other than results.md) differ from HEAD.
+- Model output 100 (`NONE_CLASS`) = "not a sign", trained on negatives from `ml/negatives.py`; it
+  votes for nothing (`bestGuess`). Negatives must match signs in length/distinct frames, or low-FPS
+  windows read as "not a sign" (check `simulate_live.py --decimate 2`).
 - Commit after each finished step (user preference); never push or deploy without asking.
