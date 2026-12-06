@@ -78,9 +78,10 @@ every accepted word counted): the clip's word is accepted for 49.1% of clips, wi
 per clip, and 85.8% of accepted words are right. Before the "not a sign" output: 48.5%, 0.16 wrong
 words per clip, 79.4%.
 
-On 42 short YouTube ASL clips for 27 of the words (landmarks from the Python pipeline), the right
-word was added for 55% of clips (before: 57%), with 0.48 wrong words per clip (before: 0.95);
-68% of accepted words are right (before: 51%). Most remaining wrong words come from talking and
+On 42 short YouTube ASL clips for 27 of the words, replayed through the browser app, the right word
+was added for 50% of clips (before: 55%), with 0.45 wrong words per clip (before: 0.74); 66% of
+accepted words are right (before: 54%). The Python pipeline gives the same picture (55% vs 57%
+right, 0.48 vs 0.95 wrong words per clip). Most remaining wrong words come from talking and
 gesturing between signs, which the "not a sign" examples do not include. Method, caveats and the
 earlier browser run are in `ml/results.md`.
 

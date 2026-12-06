@@ -143,6 +143,15 @@ numbers differ slightly from the browser run above:
 | **shipped** | **0.6** | **54.8%** | **0.48** | 35.7% | 23.8% | **68.3%** |
 | shipped | 0.7 | 50.0% | 0.24 | 23.8% | 33.3% | 77.3% |
 
-Wrong words per clip halve for one fewer right clip (24 -> 23 of 42). The negatives contain no
+Wrong words per clip halve for one fewer right clip (24 -> 23 of 42).
+
+The same 42 clips through the browser app's own modules (`web/e2e.html?live=<dir>`, 25 fps, default
+settings; old model from the earlier browser run):
+
+| YouTube, 42 clips, browser | right | wrong/clip | any wrong | nothing | precision |
+|---|---|---|---|---|---|
+| old model | 23 (54.8%) | 0.74 | 19 | 8 | 53.7% |
+| **shipped** | **21 (50.0%)** | **0.45** | **15** | 11 | **65.5%** |
+ The negatives contain no
 talking or gesturing footage, which is where most of the remaining wrong words come from.
 
