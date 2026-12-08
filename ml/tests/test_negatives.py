@@ -85,7 +85,7 @@ def test_talking_windows_are_trimmed_normalized_and_resampled_to_sign_fps():
     x = stream(300, 100, 200)
     for _ in range(30):
         w = N.talking([(x, 50.0)], 20, rng)  # 20 frames at 25 fps = 40 raw frames at 50 fps
-        assert config.MIN_FRAMES <= len(w) <= 20
+        assert len(w) == 20  # stretched back after trimming
         assert np.all(np.any(w[[0, -1]][:, HANDS] != 0, axis=(1, 2)))  # starts and ends with a hand
         assert np.abs(w).max() <= config.CLIP_MAX
 

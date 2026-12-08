@@ -70,8 +70,8 @@ def still(s: np.ndarray, n: int, rng: np.random.Generator) -> np.ndarray:
 
 def talking(streams: list[tuple[np.ndarray, float]], n: int, rng: np.random.Generator) -> np.ndarray:
     """n frames (at SIGN_FPS) of a random raw talking stream (landmarks, fps), trimmed and normalized
-    like a sign clip. Windows with fewer than MIN_FRAMES frames between the first and last hand are
-    skipped."""
+    like a sign clip, then stretched back to n frames (trimming shortens it; see stretch()). Windows
+    with fewer than MIN_FRAMES frames between the first and last hand are skipped."""
     for _ in range(1000):
         x, fps = streams[rng.integers(len(streams))]
         m = max(1, round(n * fps / SIGN_FPS))
@@ -80,7 +80,7 @@ def talking(streams: list[tuple[np.ndarray, float]], n: int, rng: np.random.Gene
         start = rng.integers(0, len(x) - m + 1)
         w = F.trim(x[start: start + m][F.resample_idx(m, n)])
         if len(w) >= config.MIN_FRAMES:
-            return F.normalize(w)
+            return stretch(F.normalize(w), n)
     raise ValueError("no talking window with hands")
 
 
