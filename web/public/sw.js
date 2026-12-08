@@ -1,7 +1,7 @@
 // Service worker: cache-first for model files and wasm runtimes (large, versioned by CACHE),
 // network-first for app code (falls back to the cache when offline).
 // Bump CACHE whenever a file under models/ or mediapipe/ changes (hashed assets/*.wasm change name).
-const CACHE = 'slr-v2';
+const CACHE = 'slr-v3';
 const HEAVY = /\/(models|mediapipe)\/|\.wasm$/;
 
 self.addEventListener('install', () => self.skipWaiting());

@@ -34,7 +34,7 @@ phases from the original spec; README has results and the full reproduce steps.
 - slr.onnx stores weights as fp16 + Cast (export picks the smallest variant within 1 pp of fp32).
 - mediapipe pulls `opencv-contrib-python`, so `opencv-python` is not pinned.
 - Results rows in results.md get `-dirty` if tracked files (other than results.md) differ from HEAD.
-- Model output 100 (`NONE_CLASS`) = "not a sign", trained on negatives from `ml/negatives.py`; it
-  votes for nothing (`bestGuess`). Negatives must match signs in length/distinct frames, or low-FPS
-  windows read as "not a sign" (check `simulate_live.py --decimate 2`).
+- Model output 100 (`NONE_CLASS`) = "not a sign" (votes for nothing, `bestGuess`): negatives from
+  `ml/negatives.py` + talking footage (`ml/talking.py fetch|extract`, `--talk-share`). They must match
+  signs in length/distinct frames, or low-FPS signs read as "not a sign" (`simulate_live.py --decimate 2`).
 - Commit after each finished step (user preference); never push or deploy without asking.

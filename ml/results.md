@@ -163,7 +163,7 @@ settings; old model from the earlier browser run):
 talking or gesturing footage, which is where most of the remaining wrong words come from.
 
 
-## Talking/gesturing negatives (2026-12-08) — not shipped yet
+## Talking/gesturing negatives (2026-12-08) — talk share 0.25, seed 42 shipped
 
 53 talk-to-camera YouTube sections (90 s each, one video per channel, none from the 42 test clips'
 channels, no sign-language titles; `ml/talking_videos.tsv`), split by video 32/11/10. Only landmarks
@@ -191,4 +191,15 @@ Val, threshold 0.6. Controls: seed 42 = shipped model, seed 43 = control (talk s
 - Trade-off: talking footage cuts wrong words while talking by 55-85%, and costs roughly 0-6 pp of
   right words (seed-dependent). Every talking model beats simply raising the shipped model's
   threshold to 0.7 (42.4% right, 0.67 words/min).
-- Not run yet: the test talking pool and the 42 YouTube clips (kept for the chosen model only).
+- The user chose to ship talk 0.25 s42 (the only passing run) after two blocking checks, run once on
+  it and the shipped model: test talking pool (10 videos), and the 42 YouTube clips (Python pipeline,
+  second use; right clips must stay >= 21).
+
+| model (threshold 0.6) | test talking words/min | YouTube right | YouTube wrong/clip | precision |
+|---|---|---|---|---|
+| previous (v2) | 1.20 | 23/42 (54.8%) | 0.48 | 68.8% |
+| **talk 0.25 s42 (shipped)** | **0.40** | **23/42 (54.8%)** | **0.45** | 68.3% |
+
+  fp16 export gives the same val numbers (49.7% right, 0.09 wrong/clip, 0.36 talking words/min).
+  Previous checkpoint: `ml/checkpoints/main_before_talk.pt`. Caveat: the word cost is seed-dependent
+  (s43 lost 3.6 pp right vs its control); 53 videos is a small, mostly seated-vlogger pool.

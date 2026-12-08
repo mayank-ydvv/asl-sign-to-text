@@ -27,8 +27,10 @@ webcam ──► landmarks.ts (tasks-vision) ──► ring buffer (last 1.6 s)
 2. **Features.** A clip is trimmed to the frames that contain hands, centred on the shoulders,
    scaled by shoulder width, and resampled to 32 steps. Each step has 147 positions plus 147 velocities.
 3. **Model.** Linear → Conv1D (residual) → 2-layer bidirectional GRU → mean+max pooling → 100 words
-   plus "not a sign" (1.43 M parameters). The "not a sign" examples are cut from the training clips:
-   hands rising or lowering, the gap between two signs, and hands held still (`ml/negatives.py`).
+   plus "not a sign" (1.43 M parameters). The "not a sign" examples are cut from the training clips
+   (hands rising or lowering, the gap between two signs, hands held still; `ml/negatives.py`), and a
+   quarter of them are windows of people talking and gesturing to a camera (53 YouTube videos, only
+   landmarks kept; `ml/talking.py`, list in `ml/talking_videos.tsv`).
 4. **Practice mode** (`#/practice`): the app shows a random word, grades the next sign you make
    (pass/fail plus the model's confidence for the target word) and keeps a streak.
 5. **Live recognition.** Every 4th frame the last 1.6 s is classified. A word is accepted when 3
@@ -47,11 +49,12 @@ table of runs is in `ml/results.md`.
 
 | | top-1 | top-5 |
 |---|---|---|
-| validation (165 clips) | 72.1% | 92.7% |
-| test (100 clips) | 70.0% | 88.0% |
+| validation (165 clips) | 72.1% | 92.1% |
+| test (100 clips) | 69.0% | 85.0% |
 
-Top-1 counts "not a sign" as wrong (4.2% of val word clips get it). Before that output: 72.7% / 88.5%
-val, 70.0% / 86.0% test. Ablations (before the "not a sign" output; mean of 2 seeds, val top-1): main 72.1, no velocity 70.6, no mirror augmentation 70.3,
+Top-1 counts "not a sign" as wrong (7.3% of val word clips get it). Before the talking footage:
+72.1% / 92.7% val, 70.0% / 88.0% test; before any "not a sign" output: 72.7% / 88.5% val,
+70.0% / 86.0% test. Ablations (before the "not a sign" output; mean of 2 seeds, val top-1): main 72.1, no velocity 70.6, no mirror augmentation 70.3,
 hidden 128 70.3, hidden 256 70.9. All within the noise of a 165-clip validation set.
 
 | item | measured |
@@ -74,16 +77,20 @@ Python's top-1 probability is low (0.08 and 0.43, below the 0.6 threshold), and 
 picked the true label (n = 2). On the other clips the number of frames with hands differs by at most 2.
 
 Live rule replayed on the 165 val clips (`ml/simulate_live.py`, default threshold 0.6 and 3 votes,
-every accepted word counted): the clip's word is accepted for 49.1% of clips, with 0.10 wrong words
-per clip, and 85.8% of accepted words are right. Before the "not a sign" output: 48.5%, 0.16 wrong
+every accepted word counted): the clip's word is accepted for 49.7% of clips, with 0.09 wrong words
+per clip, and 86.0% of accepted words are right. Before the "not a sign" output: 48.5%, 0.16 wrong
 words per clip, 79.4%.
+
+On held-out talking footage (10 videos, 15 minutes of people talking and gesturing, no signs;
+`simulate_live.py --talking test`) the app adds 0.40 wrong words per minute, down from 1.20 before
+the talking footage was used in training. The gain varies with the training seed: a second seed lost
+3.6 pp of right words against its control (details in `ml/results.md`).
 
 On 42 short YouTube ASL clips for 27 of the words, replayed through the browser app, the right word
 was added for 50% of clips (before: 55%), with 0.45 wrong words per clip (before: 0.74); 66% of
 accepted words are right (before: 54%). The Python pipeline gives the same picture (55% vs 57%
-right, 0.48 vs 0.95 wrong words per clip). Most remaining wrong words come from talking and
-gesturing between signs, which the "not a sign" examples do not include. Method, caveats and the
-earlier browser run are in `ml/results.md`.
+right, 0.48 vs 0.95 wrong words per clip). With the talking footage: 55% right, 0.45 wrong words
+per clip (Python pipeline). Method, caveats and the earlier browser run are in `ml/results.md`.
 
 Live webcam FPS has not been measured yet. The CPU-delegate landmark timings above alone would
 allow about 20–35 FPS on an M4; the app tries the GPU delegate first.
@@ -175,8 +182,8 @@ requests, all same-origin), not with the camera running.
 - Add face landmarks for non-manual signals.
 - Continuous recognition with a CTC model instead of isolated words.
 - Practice mode: add per-word tips and a timer.
-- Train "not a sign" on real footage of people talking and gesturing, and on signs outside the 100
-  words (the rest of WLASL2000).
+- More talking footage (more speakers, framings and lighting) so its cost on real signs is the
+  same for every training seed; train "not a sign" on signs outside the 100 words (WLASL2000).
 
 ## Credits
 
