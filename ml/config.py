@@ -73,6 +73,7 @@ AUG_SPEED = (0.35, 1.25)  # resample length x this: 9-31 fps for 25 fps videos
 # "Not a sign" negatives, cut from the same split's clips (ml/negatives.py)
 NONE_RATIO = 0.3  # negatives per epoch, as a fraction of the training clips
 NEG_PART = (0.1, 0.3)  # lead-in/lead-out/transition pieces: this fraction of a clip's hand span
+TALK_SHARE = 0.5  # share of the negatives cut from talking/gesturing footage (talking.py)
 NEG_JITTER = 0.006  # per-frame landmark noise for still hands (normalized units; measured 0.003-0.03)
 AUG_MIRROR_P = 0.5
 AUG_ROT_DEG = 15.0

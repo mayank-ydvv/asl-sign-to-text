@@ -14,6 +14,9 @@ accepted, wrong words per clip, clips with nothing, and precision (right words /
   python ml/simulate_live.py --videos DIR [--model PATH]
       Video files DIR/<word>/<id>.mp4 (landmarks cached next to them as .npy), each decided at
       the end like the app's video-file mode.
+  python ml/simulate_live.py --talking val [--model PATH]
+      Talking/gesturing footage (talking.py split): every accepted word is wrong; prints words per
+      minute.
 """
 import argparse
 import json
@@ -26,6 +29,7 @@ import onnxruntime as ort
 import check_data
 import config
 import features as F
+import talking
 import wlasl
 
 RING = 96  # RING_CAPACITY in web/src/config.ts
@@ -135,6 +139,15 @@ def dataset_clips(split: str, decimate: int) -> list[tuple[str, int, np.ndarray,
     return out
 
 
+def talking_rates(model: Model, split: str, thresholds: list[float], votes: int, every: int,
+                  decimate: int = 1) -> list[tuple[float, float]]:
+    """(threshold, accepted words per minute) on the split's talking footage."""
+    streams = [(vid, x[::decimate], fps / decimate) for vid, x, fps in talking.load(split)]
+    minutes = sum(len(x) / fps for _, x, fps in streams) / 60
+    return [(t, sum(len(run_live(model, x, fps, t, votes, every, (vid, decimate), False))
+                    for vid, x, fps in streams) / minutes) for t in thresholds]
+
+
 def video_clips(root: Path, labels: list[str]) -> list[tuple[str, int, np.ndarray, float]]:
     """DIR/<word>/<id>.mp4 -> landmarks (cached as .npy beside the video)."""
     import extract  # MediaPipe; only needed here
@@ -155,6 +168,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--split", default="val")
     ap.add_argument("--videos", type=Path, help="evaluate video files DIR/<word>/<id>.mp4 instead")
+    ap.add_argument("--talking", help="evaluate this split of the talking footage instead")
     ap.add_argument("--model", type=Path, default=config.WEB_MODELS_DIR / "slr.onnx")
     ap.add_argument("--votes", type=int, default=config.VOTES)
     ap.add_argument("--every", type=int, default=config.PREDICT_EVERY)
@@ -165,6 +179,12 @@ def main() -> None:
 
     labels = json.loads(config.LABELS_PATH.read_text())
     model = Model(a.model)
+    if a.talking:
+        n = len(talking.load(a.talking))
+        print(f"talking {a.talking}: {n} videos | model {a.model.name} | decimate {a.decimate}")
+        for t, r in talking_rates(model, a.talking, a.thresholds, a.votes, a.every, a.decimate):
+            print(f"threshold {t:.2f}: {r:.2f} wrong words per minute")
+        return
     if a.videos:
         clips, final = video_clips(a.videos, labels), True
     else:

@@ -5,12 +5,16 @@ same form. Missing points stay exactly 0 (never interpolated from or to a missin
   lead_in / lead_out: the first / last NEG_PART of a clip (hands rising or lowering, sign unfinished)
   transition: the end of one clip, a short bridge, the start of another (the gap between two signs)
   still: one frame held with landmark-level jitter and a slow drift (hands resting in view)
+  talking: a window of real footage of people talking and gesturing (talking.py)
 sample() then stretches each negative (by interpolation, so frames stay distinct) to the length of a
 random clip: otherwise few distinct frames, e.g. a sign at a low frame rate, would mean "not a sign".
 """
 import numpy as np
 
 import config
+import features as F
+
+SIGN_FPS = 25.0  # frame rate of most WLASL clips; talking windows are resampled to it
 
 _HANDS = slice(config.N_POSE, config.N_POINTS)
 
@@ -64,9 +68,29 @@ def still(s: np.ndarray, n: int, rng: np.random.Generator) -> np.ndarray:
     return out.astype(np.float32)
 
 
-def sample(clips: list[np.ndarray], rng: np.random.Generator) -> np.ndarray:
-    """One random negative from clips (each kind equally likely), as long as a random clip."""
-    s = _sample(clips, rng)
+def talking(streams: list[tuple[np.ndarray, float]], n: int, rng: np.random.Generator) -> np.ndarray:
+    """n frames (at SIGN_FPS) of a random raw talking stream (landmarks, fps), trimmed and normalized
+    like a sign clip. Windows with fewer than MIN_FRAMES frames between the first and last hand are
+    skipped."""
+    for _ in range(1000):
+        x, fps = streams[rng.integers(len(streams))]
+        m = max(1, round(n * fps / SIGN_FPS))
+        if len(x) < m:
+            continue
+        start = rng.integers(0, len(x) - m + 1)
+        w = F.trim(x[start: start + m][F.resample_idx(m, n)])
+        if len(w) >= config.MIN_FRAMES:
+            return F.normalize(w)
+    raise ValueError("no talking window with hands")
+
+
+def sample(clips: list[np.ndarray], rng: np.random.Generator,
+           talk: list[tuple[np.ndarray, float]] | None = None, talk_share: float = 0.0) -> np.ndarray:
+    """One random negative, as long as a random clip: from talking footage with probability
+    talk_share (when given), else one of the kinds cut from clips, each equally likely."""
+    if talk and talk_share > 0 and rng.random() < talk_share:
+        return talking(talk, len(clips[rng.integers(len(clips))]), rng)
+    s = _sample(clips, rng)  # (draw order kept from before talking footage, for reproducibility)
     return stretch(s, len(clips[rng.integers(len(clips))]))
 
 

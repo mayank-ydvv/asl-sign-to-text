@@ -1,10 +1,12 @@
 """Train the classifier with augmentation, keep the best-val checkpoint, test once, log to results.md.
 
 The model has one output per word plus "not a sign" (index K for K classes), trained on negatives
-cut from the same split's clips (negatives.py); --no-none trains the words only.
+cut from the same split's clips and from talking/gesturing footage (negatives.py, talking.py);
+--no-none trains the words only.
 
 Usage: python ml/train.py [--epochs N] [--hidden H] [--seed S] [--no-aug] [--no-mirror]
-                          [--no-velocity] [--no-none] [--none-ratio R] [--classes K] [--tag NAME]
+                          [--no-velocity] [--no-none] [--none-ratio R] [--talk-share P]
+                          [--classes K] [--tag NAME]
                           [--out PATH]
 """
 import argparse
@@ -22,6 +24,7 @@ from torch import nn
 import config
 import features as F
 import negatives
+import talking
 from model import SLRModel
 
 
@@ -134,6 +137,8 @@ def main() -> None:
     ap.add_argument("--no-none", action="store_true", help='no "not a sign" output (control)')
     ap.add_argument("--none-ratio", type=float, default=config.NONE_RATIO,
                     help="negatives per epoch as a fraction of the training clips")
+    ap.add_argument("--talk-share", type=float, default=config.TALK_SHARE,
+                    help="share of the negatives cut from talking footage (0: clips only)")
     ap.add_argument("--tag", default="main")
     ap.add_argument("--out", type=Path, default=config.CHECKPOINT_PATH)
     ap.add_argument("--no-log", action="store_true", help="don't append to results.md")
@@ -161,6 +166,15 @@ def main() -> None:
     # fixed validation negatives from val clips only (secondary check: they share the generator)
     vrng = np.random.default_rng(a.seed + 1)
     val_neg_x = tensor([negatives.sample(val_clips, vrng) for _ in range(len(val_clips))])
+    # talking footage, split by video; val windows are fixed and reported on their own
+    talk = [(x, fps) for _, x, fps in talking.load("train")] if use_none and a.talk_share > 0 else []
+    val_talk = [(x, fps) for _, x, fps in talking.load("val")]
+    val_talk_x = tensor([negatives.talking(val_talk, len(val_clips[i % len(val_clips)]), vrng)
+                         for i in range(len(val_clips))]) if val_talk and use_none else None
+    if use_none and a.talk_share > 0 and not talk:
+        raise SystemExit("no talking footage: run ml/talking.py fetch/extract, or --talk-share 0")
+    talk_share = a.talk_share if talk else 0.0
+    print(f"talking footage: train {len(talk)} videos, val {len(val_talk)} | share {talk_share}")
 
     in_dim = config.FEAT_DIM if velocity else config.POS_DIM
     n_out = a.classes + 1 if use_none else a.classes
@@ -176,7 +190,7 @@ def main() -> None:
     with open(config.LABELS_PATH) as f:
         labels = json.load(f)[: a.classes]
     cfg = {"in_dim": in_dim, "n_classes": a.classes, "n_out": n_out, "none": use_none,
-           "none_ratio": a.none_ratio if use_none else 0.0, "hidden": a.hidden, "velocity": velocity,
+           "none_ratio": a.none_ratio if use_none else 0.0, "talk_share": talk_share, "hidden": a.hidden, "velocity": velocity,
            "aug": not a.no_aug, "mirror": mirror_p > 0, "epochs": a.epochs, "seed": a.seed}
     best = (-1.0, -1.0)
     a.out.parent.mkdir(parents=True, exist_ok=True)
@@ -184,7 +198,7 @@ def main() -> None:
     for epoch in range(1, a.epochs + 1):
         t0 = time.time()
         model.train()
-        seqs = train_clips + [negatives.sample(train_clips, rng) for _ in range(n_neg)]
+        seqs = train_clips + [negatives.sample(train_clips, rng, talk, talk_share) for _ in range(n_neg)]
         ys = torch.cat([train_t, torch.full((n_neg,), none_idx, device=device)])
         perm = rng.permutation(len(seqs))
         tot_loss, correct = 0.0, 0
@@ -206,12 +220,13 @@ def main() -> None:
             correct += (logits.argmax(1) == yb).sum().item()
         v1, v5, vloss = evaluate(model, val_x, val_t)
         vneg = none_rate(model, val_neg_x, none_idx) if use_none else float("nan")
+        vtalk = none_rate(model, val_talk_x, none_idx) if val_talk_x is not None else float("nan")
         if (v1, v5) > best:
             best = (v1, v5)
             torch.save({"w": model.state_dict(), "labels": labels, "config": cfg}, a.out)
         print(f"ep {epoch:3d} | loss {tot_loss / len(seqs):.3f} | train acc "
               f"{100 * correct / len(seqs):5.1f} | val loss {vloss:.3f} top1 {v1:5.1f} "
-              f"top5 {v5:5.1f} none {vneg:5.1f} | lr {sched.get_last_lr()[0]:.2e} | "
+              f"top5 {v5:5.1f} none {vneg:5.1f} talk {vtalk:5.1f} | lr {sched.get_last_lr()[0]:.2e} | "
               f"{time.time() - t0:.1f}s", flush=True)
 
     ck = torch.load(a.out, map_location=device)
@@ -225,11 +240,14 @@ def main() -> None:
     if use_none:
         print(f'val negatives called "not a sign": {none_rate(model, val_neg_x, none_idx):.1f}% | '
               f'val words called "not a sign": {none_rate(model, val_x, none_idx):.1f}%')
+        if val_talk_x is not None:
+            print(f'val talking windows called "not a sign": '
+                  f'{none_rate(model, val_talk_x, none_idx):.1f}%')
     if not a.no_log:
         hp = (f"classes={a.classes} hidden={a.hidden} epochs={a.epochs} seed={a.seed} "
               f"aug={'off' if a.no_aug else 'on'} mirror={'on' if mirror_p and not a.no_aug else 'off'} "
               f"velocity={'on' if velocity else 'off'} "
-              f"none={a.none_ratio if use_none else 'off'}")
+              f"none={a.none_ratio if use_none else 'off'} talk={talk_share}")
         append_result(a.tag, hp, val, test)
 
 

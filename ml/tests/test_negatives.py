@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 import config
 import negatives as N
@@ -69,3 +70,47 @@ def test_stretch_interpolates_and_keeps_missing_points():
                                rtol=1e-5)
     assert len(np.unique(st[:, config.LEFT_HAND].reshape(29, -1), axis=0)) == 29  # no duplicates
     assert np.all(st[:4, config.RIGHT_HAND] == 0)  # right hand missing in frames 0-1: not invented
+
+
+def stream(n, hands_from, hands_to, seed=0):
+    """Raw talking stream (pose + hands in [0.2, 0.8]) with hands only in frames [hands_from, hands_to)."""
+    x = np.random.default_rng(seed).uniform(0.2, 0.8, (n, config.N_POINTS, 3)).astype(np.float32)
+    x[:hands_from, HANDS] = 0
+    x[hands_to:, HANDS] = 0
+    return x
+
+
+def test_talking_windows_are_trimmed_normalized_and_resampled_to_sign_fps():
+    rng = np.random.default_rng(2)
+    x = stream(300, 100, 200)
+    for _ in range(30):
+        w = N.talking([(x, 50.0)], 20, rng)  # 20 frames at 25 fps = 40 raw frames at 50 fps
+        assert config.MIN_FRAMES <= len(w) <= 20
+        assert np.all(np.any(w[[0, -1]][:, HANDS] != 0, axis=(1, 2)))  # starts and ends with a hand
+        assert np.abs(w).max() <= config.CLIP_MAX
+
+
+def test_talking_skips_streams_without_hands():
+    rng = np.random.default_rng(3)
+    w = N.talking([(stream(100, 0, 0), 25.0), (stream(100, 0, 100, seed=1), 25.0)], 30, rng)
+    assert len(w) == 30
+    with pytest.raises(ValueError):
+        N.talking([(stream(100, 0, 0), 25.0)], 30, rng)
+
+
+def test_sample_uses_talking_footage_by_share():
+    rng = np.random.default_rng(4)
+    clips = [clip(40, s) for s in range(3)]
+    talk = [(stream(200, 0, 200, seed=9), 25.0)]
+    calls = []
+    real = N.talking
+    N.talking = lambda *a: calls.append(1) or real(*a)
+    try:
+        for _ in range(200):
+            N.sample(clips, rng, talk, 0.5)
+        n_half = len(calls)
+        for _ in range(50):
+            N.sample(clips, rng, talk, 0.0)
+    finally:
+        N.talking = real
+    assert 70 < n_half < 130 and len(calls) == n_half
