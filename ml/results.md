@@ -19,6 +19,13 @@ Rows are appended by `train.py`. Every number has a command that regenerates it.
 | 2026-12-06 | 7a40272-dirty | none-0.3 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 | 67.9 | 92.1 | 65.0 | 87.0 |
 | 2026-12-06 | 5b8ffec | none-0.3-v2 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 | 72.1 | 92.7 | 70.0 | 88.0 |
 | 2026-12-06 | 5b8ffec | none-0.15-v2 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.15 | 69.1 | 93.3 | 68.0 | 88.0 |
+| 2026-12-08 | 8113d2f | talk0.5 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 talk=0.5 | 69.7 | 91.5 | 67.0 | 86.0 |
+| 2026-12-08 | 8113d2f | talk0.5 | classes=100 hidden=192 epochs=150 seed=43 aug=on mirror=on velocity=on none=0.3 talk=0.5 | 69.7 | 92.7 | 66.0 | 86.0 |
+| 2026-12-08 | 8113d2f | control | classes=100 hidden=192 epochs=150 seed=43 aug=on mirror=on velocity=on none=0.3 talk=0.0 | 71.5 | 93.3 | 68.0 | 88.0 |
+| 2026-12-08 | 24938de | talk0.25 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 talk=0.25 | 72.1 | 92.1 | 69.0 | 85.0 |
+| 2026-12-08 | 24938de | talk0.25 | classes=100 hidden=192 epochs=150 seed=43 aug=on mirror=on velocity=on none=0.3 talk=0.25 | 68.5 | 91.5 | 66.0 | 90.0 |
+| 2026-12-08 | 24938de | talk0.15 | classes=100 hidden=192 epochs=150 seed=42 aug=on mirror=on velocity=on none=0.3 talk=0.15 | 68.5 | 92.7 | 66.0 | 86.0 |
+| 2026-12-08 | 24938de | talk0.15 | classes=100 hidden=192 epochs=150 seed=43 aug=on mirror=on velocity=on none=0.3 talk=0.15 | 68.5 | 90.9 | 71.0 | 86.0 |
 
 Note: rows marked `9e57285-dirty` ran while unrelated files (web/, ml/export_onnx.py, .gitignore)
 were being edited; `git diff 9e57285 -- ml/train.py ml/model.py ml/features.py ml/config.py`
@@ -155,3 +162,33 @@ settings; old model from the earlier browser run):
  The negatives contain no
 talking or gesturing footage, which is where most of the remaining wrong words come from.
 
+
+## Talking/gesturing negatives (2026-12-08) — not shipped yet
+
+53 talk-to-camera YouTube sections (90 s each, one video per channel, none from the 42 test clips'
+channels, no sign-language titles; `ml/talking_videos.tsv`), split by video 32/11/10. Only landmarks
+are kept (`ml/talking.py`). Negatives keep a total ratio of 0.3; `--talk-share` of them are random
+windows of this footage, trimmed, normalized and stretched to a sign clip's length.
+New check: `simulate_live.py --talking val` = live-rule words accepted per minute of talking (all wrong).
+
+Val, threshold 0.6. Controls: seed 42 = shipped model, seed 43 = control (talk share 0).
+
+| model | right | wrong/clip | top-1 at 12.5 fps | talking words/min |
+|---|---|---|---|---|
+| shipped (s42) | 49.1% | 0.10 | 69.1% | 1.33 |
+| control s43 | 53.3% | 0.14 | 70.3% | 1.94 |
+| talk 0.5 s42 / s43 | 42.4% / 50.3% | 0.09 / 0.08 | 66.7% / 64.8% | 0.30 / 0.18 |
+| talk 0.25 s42 / s43 | 49.7% / 46.7% | 0.09 / 0.12 | 66.1% / 67.3% | 0.36 / 0.61 |
+| talk 0.15 s42 / s43 | 48.5% / 49.1% | 0.09 / 0.07 | 66.7% / 66.7% | 0.91 / 0.48 |
+| shipped at threshold 0.7 | 42.4% | 0.07 | — | 0.67 |
+
+- Round 1 (share 0.5) failed its rule (fixed absolute bars) on right% (s42) and 12.5 fps top-1 (s43).
+  Talking windows then ran shorter than sign clips (median 34 vs 39 frames): fixed by stretching.
+- Round 2 rule, written before training, paired with the same-seed control: talking words/min at
+  most half, right within 3 pp, wrong/clip within +0.01, 12.5 fps top-1 within 3 pp, for both seeds.
+  0.25 s42 passes; 0.25 s43 fails on right (46.7 vs 50.3); 0.15 s42 fails on talking (0.91 > 0.67);
+  0.15 s43 fails on right (49.1 vs 50.3). No share passes for both seeds.
+- Trade-off: talking footage cuts wrong words while talking by 55-85%, and costs roughly 0-6 pp of
+  right words (seed-dependent). Every talking model beats simply raising the shipped model's
+  threshold to 0.7 (42.4% right, 0.67 words/min).
+- Not run yet: the test talking pool and the 42 YouTube clips (kept for the chosen model only).
