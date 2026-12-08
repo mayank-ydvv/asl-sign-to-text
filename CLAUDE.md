@@ -18,7 +18,7 @@ phases from the original spec; README has results and the full reproduce steps.
 ## Layout
 - `ml/config.py` every constant; `web/src/config.ts` mirrors the contract (test_config.py checks).
 - `ml/wlasl.py` JSON loader; `ml/results.md` run log; `ml/reports/` logs, confusion matrices.
-- `web/src/` camera, landmarks, ringbuffer, features, model, recognizer, ui, main; `web/public/sw.js`.
+- `web/src/` camera, landmarks, ringbuffer, features, model, recognizer, grammar, ui, main; `web/public/sw.js`.
 - `web/public/models/` committed .task, slr.onnx, labels.json. `data/`, `*.pt`, `ml/build/` ignored.
 
 ## Gotchas

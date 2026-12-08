@@ -36,6 +36,13 @@ webcam ──► landmarks.ts (tasks-vision) ──► ring buffer (last 1.6 s)
 5. **Live recognition.** Every 4th frame the last 1.6 s is classified. A word is accepted when 3
    predictions in a row agree above 60% confidence; a window where "not a sign" wins votes for
    nothing. The same word repeats only after the hands leave the frame.
+   The signs are shown as an English sentence (`web/src/grammar.ts`, rules for the 100 words, on
+   device): articles, "my" for family words, verb endings, past tense from BEFORE/FINISH, "is" for
+   "dog black", "to" after GO, "not" for NO, "?" for WH words. Copy and Speak use that sentence.
+   Tap a sign to swap it for the model's next 2 guesses; signs that do not fit their place (e.g.
+   CAN before a noun, YES mid-sentence) get a dotted underline. On val, the right word was in the
+   next 2 guesses for 12 of the 15 wrong words the live rule accepted, while the wrong word was read
+   with 60-96% confidence, so wrong words are offered for a one-tap fix, never swapped silently.
 6. **Video files.** Instead of the webcam you can open (or drop) a video of someone signing. It plays
    once in real time through the same pipeline, shown unmirrored, and the last sign is decided
    when the video ends.

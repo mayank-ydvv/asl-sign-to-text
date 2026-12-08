@@ -41,8 +41,12 @@
           </div>
         </div>
         <div class="strip" id="strip">
-          <div class="sentence" id="sentence" aria-live="polite" aria-label="Recognized sentence">
-            <span class="placeholder">Recognized words appear here.</span>
+          <div class="sentence-col">
+            <div class="sentence" id="sentence" aria-label="Recognized signs">
+              <span class="placeholder">Recognized words appear here.</span>
+            </div>
+            <p class="english" id="english" aria-live="polite" hidden></p>
+            <div class="alts" id="alts" role="menu" hidden></div>
           </div>
           <div class="strip-actions">
             <button id="btn-undo" title="Undo (Backspace)">Undo</button>
@@ -104,7 +108,10 @@
           (Conv1D + bidirectional GRU) trained on the WLASL100 dataset. When the network is confident
           about the same word several times in a row, the word is added to the sentence. A separate
           “not a sign” output, trained on hands rising, lowering, resting and moving between signs
-          and on people talking and gesturing, keeps those moments from turning into words.
+          and on people talking and gesturing, keeps those moments from turning into words. The signs
+          are turned into an English sentence on your device (articles, verb endings, past tense,
+          questions). Tap a sign to swap it for the model’s next guesses; a dotted underline marks
+          signs that do not fit their place in the sentence.
         </p>
         <h2>Video files</h2>
         <p>

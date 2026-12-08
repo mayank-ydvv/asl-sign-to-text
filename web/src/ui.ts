@@ -3,6 +3,12 @@
 
 import type { Guess, RecognizerSettings } from './recognizer';
 
+/** A recognized sign and the model's next guesses for it (best first). */
+export interface SignWord {
+  word: string;
+  alts: string[];
+}
+
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
   if (!el) throw new Error(`#${id} missing`);
@@ -160,21 +166,88 @@ export class Ui {
     }
   }
 
-  renderSentence(words: string[], animateLast: boolean): void {
+  /** Sign chips (tap one for the model's other guesses), the English sentence under them, and a
+   *  dotted underline on signs that do not fit their place. onFix(i, word) replaces sign i. */
+  renderSentence(signs: readonly SignWord[], animateLast: boolean, english: string,
+    misfit: readonly boolean[], onFix: (i: number, word: string) => void): void {
+    this.closeAlts();
     this.sentence.replaceChildren();
-    if (words.length === 0) {
+    const en = $('english');
+    en.hidden = signs.length === 0;
+    if (signs.length === 0) {
       const p = document.createElement('span');
       p.className = 'placeholder';
       p.textContent = 'Recognized words appear here.';
       this.sentence.append(p);
       return;
     }
-    words.forEach((w, i) => {
-      const chip = document.createElement('span');
-      chip.className = 'word-chip' + (animateLast && i === words.length - 1 ? ' new' : '');
-      chip.textContent = w;
+    signs.forEach((s, i) => {
+      const chip = document.createElement('button');
+      chip.className = 'word-chip' + (animateLast && i === signs.length - 1 ? ' new' : '') +
+        (misfit[i] ? ' misfit' : '');
+      chip.textContent = s.word;
+      chip.title = misfit[i] ? 'This sign may be misread: tap to fix' : 'Tap to fix';
+      chip.setAttribute('aria-haspopup', 'menu');
+      chip.setAttribute('aria-expanded', 'false');
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openAlts(chip, s, (w) => onFix(i, w));
+      });
       this.sentence.append(chip);
     });
+    en.textContent = english;
+    if (misfit.some(Boolean)) {
+      const h = document.createElement('span');
+      h.className = 'hint';
+      h.textContent = 'Underlined signs may be misread: tap one to fix it.';
+      en.append(h);
+    }
+  }
+
+  private openAlts(chip: HTMLElement, s: SignWord, pick: (word: string) => void): void {
+    const menu = $('alts');
+    const wasOpen = chip.getAttribute('aria-expanded') === 'true';
+    this.closeAlts();
+    if (wasOpen) return;
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = s.alts.length ? 'Did you mean' : 'No other guesses';
+    menu.replaceChildren(label);
+    for (const w of s.alts) {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'menuitem');
+      b.textContent = w;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pick(w);
+      });
+      menu.append(b);
+    }
+    menu.style.left = `${chip.offsetLeft}px`;
+    menu.style.top = `${chip.offsetTop + chip.offsetHeight}px`;
+    menu.hidden = false;
+    chip.setAttribute('aria-expanded', 'true');
+    (menu.querySelector('button') as HTMLElement | null)?.focus();
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
+      this.closeAlts();
+      if (e instanceof KeyboardEvent) chip.focus();
+    };
+    this.altsCleanup = () => {
+      document.removeEventListener('click', close);
+      document.removeEventListener('keydown', close);
+      chip.setAttribute('aria-expanded', 'false');
+    };
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', close);
+  }
+
+  private altsCleanup: (() => void) | null = null;
+
+  private closeAlts(): void {
+    $('alts').hidden = true;
+    this.altsCleanup?.();
+    this.altsCleanup = null;
   }
 
   toast(msg: string): void {

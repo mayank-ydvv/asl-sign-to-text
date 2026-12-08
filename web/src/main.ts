@@ -9,8 +9,9 @@ import { Practice } from './practice';
 import { bestGuess, DEFAULT_SETTINGS, NONE, Recognizer } from './recognizer';
 import {
   $, buildWordList, currentView, drawSkeleton, hideLoading, loadingError, loadSettings, saveSettings,
-  setLoading, showView, type Settings, Ui,
+  setLoading, showView, type Settings, type SignWord, Ui,
 } from './ui';
+import { misfits, toEnglish } from './grammar';
 
 const BASE = import.meta.env.BASE_URL;
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -19,7 +20,7 @@ const LOW_FPS = 15;
 
 const settings = loadSettings(DEFAULTS);
 const recognizer = new Recognizer(settings);
-const words: string[] = [];
+const signs: SignWord[] = [];
 let labels: string[] = [];
 let ui: Ui;
 let landmarks: Landmarks;
@@ -122,7 +123,7 @@ async function classify(final: boolean): Promise<void> {
     const accepted = final ? recognizer.decideFinal(best) : recognizer.decide(best);
     if (accepted === NONE) return;
     if (inPractice()) gradePractice(accepted);
-    else addWord(labels[accepted]);
+    else addWord(labels[accepted], top.filter((g) => g.idx !== accepted).slice(0, 2).map((g) => labels[g.idx]));
   } catch (e) {
     console.error(e);
     ui.setModelState('error', 'error');
@@ -155,28 +156,42 @@ function countFrame(): void {
 }
 
 // ---------------- sentence ----------------
-function addWord(w: string): void {
-  words.push(w);
-  ui.renderSentence(words, true);
+const english = (): string => toEnglish(signs.map((s) => s.word));
+
+function renderSentence(animateLast: boolean): void {
+  const glosses = signs.map((s) => s.word);
+  ui.renderSentence(signs, animateLast, english(), misfits(glosses), fixWord);
+}
+
+function addWord(w: string, alts: string[]): void {
+  signs.push({ word: w, alts });
+  renderSentence(true);
+}
+
+/** Replace sign i with one of its other guesses (the old word becomes a guess). */
+function fixWord(i: number, w: string): void {
+  const s = signs[i];
+  signs[i] = { word: w, alts: [s.word, ...s.alts.filter((a) => a !== w)] };
+  renderSentence(false);
 }
 
 function undo(): void {
-  if (!words.length) return;
-  words.pop();
+  if (!signs.length) return;
+  signs.pop();
   recognizer.forgetLast();
-  ui.renderSentence(words, false);
+  renderSentence(false);
 }
 
 function clear(): void {
-  words.length = 0;
+  signs.length = 0;
   recognizer.forgetLast();
-  ui.renderSentence(words, false);
+  renderSentence(false);
 }
 
 async function copy(): Promise<void> {
-  if (!words.length) return ui.toast('Nothing to copy yet');
+  if (!signs.length) return ui.toast('Nothing to copy yet');
   try {
-    await navigator.clipboard.writeText(words.join(' '));
+    await navigator.clipboard.writeText(english());
     ui.toast('Copied');
   } catch {
     ui.toast('Copy failed: the browser blocked clipboard access');
@@ -185,9 +200,9 @@ async function copy(): Promise<void> {
 
 const canSpeak = 'speechSynthesis' in window;
 function speak(): void {
-  if (!canSpeak || !words.length) return;
+  if (!canSpeak || !signs.length) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(words.join(' '));
+  const u = new SpeechSynthesisUtterance(english());
   u.lang = 'en-US';
   speechSynthesis.speak(u);
 }

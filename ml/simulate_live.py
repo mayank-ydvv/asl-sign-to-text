@@ -61,8 +61,9 @@ def best_guess(p: np.ndarray) -> tuple[int, float]:
 
 
 def run_live(model: Model, raw: np.ndarray, fps: float, threshold: float, votes: int, every: int,
-             clip_key, final: bool) -> list[int]:
-    """Accepted classes for one clip, in order (Recognizer.step/decide/finish/decideFinal)."""
+             clip_key, final: bool, accepted_probs: list | None = None) -> list[int]:
+    """Accepted classes for one clip, in order (Recognizer.step/decide/finish/decideFinal).
+    accepted_probs, if given, gets the probabilities of each accepting window."""
     ts = np.arange(len(raw)) * 1000 / fps
     has_hand = np.any(raw[:, _HANDS] != 0, axis=(1, 2))
     ring_start = 0  # first frame still in the ring (cleared on accept)
@@ -90,19 +91,25 @@ def run_live(model: Model, raw: np.ndarray, fps: float, threshold: float, votes:
         if sel is None:
             hist = (hist + [-1])[-votes:]
             continue
-        w, p = best_guess(model.probs((clip_key, sel[0], sel[-1]), raw[sel]))
+        probs = model.probs((clip_key, sel[0], sel[-1]), raw[sel])
+        w, p = best_guess(probs)
         v = w if w >= 0 and p > threshold else -1
         hist = (hist + [v])[-votes:]
         if v < 0 or len(hist) < votes or any(h != v for h in hist) or (v == last and not hands_left):
             continue
         out.append(v)
+        if accepted_probs is not None:
+            accepted_probs.append(probs)
         last, hands_left, hist, ring_start = v, False, [], i + 1
     if final and len(raw):
         sel = window(len(raw) - 1)
         if sel is not None:
-            w, p = best_guess(model.probs((clip_key, sel[0], sel[-1]), raw[sel]))
+            probs = model.probs((clip_key, sel[0], sel[-1]), raw[sel])
+            w, p = best_guess(probs)
             if w >= 0 and p > threshold and w != last:
                 out.append(w)
+                if accepted_probs is not None:
+                    accepted_probs.append(probs)
     return out
 
 

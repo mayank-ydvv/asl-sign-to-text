@@ -64,12 +64,25 @@ main { max-width: 1200px; margin: 0 auto; padding: 1rem 1.25rem 2rem; }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 0.75rem; margin-bottom: 1rem;
 }
-.sentence { flex: 1 1 320px; display: flex; flex-wrap: wrap; gap: 0.4rem; min-height: 2.3rem; align-items: center; }
+.sentence-col { flex: 1 1 320px; position: relative; min-width: 0; }
+.sentence { display: flex; flex-wrap: wrap; gap: 0.4rem; min-height: 2.3rem; align-items: center; }
 .sentence .placeholder { color: var(--muted); }
 .word-chip {
-  background: var(--accent-soft); color: #312e81; border-radius: 8px;
-  padding: 0.25rem 0.65rem; font-weight: 600; font-size: 1.05rem;
+  background: var(--accent-soft); color: #312e81; border: 1px solid transparent; border-radius: 8px;
+  padding: 0.25rem 0.65rem; font-weight: 600; font-size: 1.05rem; cursor: pointer;
 }
+.word-chip:hover { border-color: #c7cbff; }
+.word-chip.misfit { text-decoration: underline dotted var(--warn) 2px; text-underline-offset: 4px; }
+.word-chip[aria-expanded='true'] { border-color: var(--accent); }
+.english { margin: 0.45rem 0 0; font-size: 1.15rem; }
+.english .hint { color: var(--muted); font-size: 0.85rem; margin-left: 0.4rem; }
+.alts {
+  position: absolute; z-index: 5; display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); padding: 0.45rem 0.55rem; margin-top: 0.3rem;
+}
+.alts .label { color: var(--muted); font-size: 0.85rem; }
+.alts button { padding: 0.2rem 0.6rem; }
 .word-chip.new { animation: pop 0.35s ease-out; }
 @keyframes pop { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .strip-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
